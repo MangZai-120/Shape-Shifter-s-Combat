@@ -18,7 +18,8 @@ import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix4f;
 
 final class Court {
-    private static final int[] TEAM = {0xff86df46, 0xffff6154};
+    private final UnitBars bars = new UnitBars();
+    private boolean barsDirty = true;
     private static final float[] HEX_X = {0, 1, 1, 0, -1, -1};
     private static final float[] HEX_Z = {-1, -.5f, .5f, 1, .5f, -.5f};
     // In board space, the path surface is at zero, the foot shadows at .014 and the pieces at .025.
@@ -93,11 +94,27 @@ final class Court {
         float yaw, targetYaw, previousTime;
         float changed = -20, shieldChanged = -20;
         int healthChange, beforeHp, beforeShield;
+        float labelY;
+        int barX, barY, barHp, barShield, tauntWidth;
+        boolean marked;
         boolean skill;
 
         Fighter(Unit u, float time) {
             yaw = targetYaw = (u.enemy() ? 0 : 180) + Board.x(u.cell()) * (u.enemy() ? -5 : 5);
             previousTime = time;
+        }
+
+        // Sub-pixel motion and changes to the animation clock do not move a GUI pixel.
+        boolean layout(int x, int y, int hp, int shield, boolean exposed, int taunt) {
+            if (barX == x && barY == y && barHp == hp && barShield == shield
+                    && marked == exposed && tauntWidth == taunt) return false;
+            barX = x;
+            barY = y;
+            barHp = hp;
+            barShield = shield;
+            marked = exposed;
+            tauntWidth = taunt;
+            return true;
         }
 
         void update(Unit u, Unit before, float time) {
@@ -149,7 +166,14 @@ final class Court {
         }
     }
 
+    void close() {
+        bars.close();
+        barsDirty = true;
+    }
+
     void update(View game, List<Unit> previous, float time) {
+        // Changes to stars, charge, ring time and the set of units arrive with a snapshot.
+        barsDirty = true;
         effects.update(game.units(), previous, time);
         for (Unit u : game.units()) {
             if (actors[u.id()] == null || previous.size() <= u.id() || game.phase() == Phase.PLAN)
@@ -192,111 +216,73 @@ final class Court {
         effects.render(m, buffers, view.units(), last, progress, time);
     }
 
-    private static void planningLabel(DrawContext ctx, Unit u, int x, int feet) {
-        // Keep the back row below the round timer and the whole label within one column.
-        int top = Math.max(56, Math.round(feet - step(u.cell()) * (.71f + .04f * u.piece().stars())) - 19);
-        ctx.fill(x - 32, top, x + 32, top + 21, 0xd9131013);
-        TableScreen.pieceName(ctx, u.piece(), x, top + 2, 59, 1.38f);
-        int bar = x - 29;
-        for (int n = 0; n < u.piece().stars(); n++, bar += 6) {
-            ctx.fill(bar, top + 15, bar + 4, top + 19, 0xffffda5a);
-        }
-        healthBar(ctx, u, u.hp(), u.shield(), bar + 1, x + 29, top + 15);
-    }
-
-    private static void healthBar(DrawContext ctx, Unit unit, int hp, int shield, int left, int right, int top) {
-        int width = right - left;
-        // Keep the normal HP scale until the combined pool overflows, then fit both
-        // segments in the same slot. Reserve a pixel for even the last point of shield.
-        int capacity = Math.max(unit.max(), hp + shield);
-        int hpWidth = MathHelper.clamp(Math.round((float) width * hp / capacity), 1, shield > 0 ? width - 1 : width);
-        int end = left + hpWidth;
-        ctx.fill(left, top, end, top + 4, TEAM[unit.enemy() ? 1 : 0]);
-        ctx.fill(left, top, end, top + 1, 0x7cffffff);
-        int shieldEnd = end;
-        if (shield > 0) {
-            shieldEnd = Math.max(end + 1, left + Math.round((float) width * (hp + shield) / capacity));
-            int span = shieldEnd - end;
-            ctx.fill(end, top, shieldEnd, top + 4, 0xff31dcff);
-            if (span >= 2) ctx.fill(end, top, end + span / 2, top + 4, 0xff3782ff);
-            if (span >= 5) ctx.fill(end + span / 3, top, end + span * 2 / 3, top + 4, 0xff27adff);
-            ctx.fill(end, top, shieldEnd, top + 1, 0x90cfffff);
-        }
-        // Keep every 100-HP division visible without erasing a one-pixel shield.
-        for (int mark = 100; mark < unit.max(); mark += 100) {
-            int x = left + MathHelper.clamp(Math.round((float) width * mark / capacity), 1, width - 2);
-            int notch = x >= end && x < shieldEnd ? 2 : 0;
-            ctx.fill(x, top + notch, x + 1, top + 4, 0xff000000);
-        }
-    }
-
     void drawLabels(DrawContext ctx, View view, List<Unit> last, float progress, int draggedSlot, float time) {
+        if (view.units().isEmpty()) return;
         ctx.getMatrices().translate(0, 0, 200);
-        for (Unit u : view.units()) {
-            if (view.phase() == Phase.PLAN) {
-                if (draggedSlot >= Board.HOME || u.cell() != draggedSlot)
-                    planningLabel(ctx, u, Math.round(x(u.cell())), Math.round(y(u.cell())));
+        boolean planning = view.phase() == Phase.PLAN;
+        boolean hasText = planning;
+        for (int i = 0; i < view.units().size(); i++) {
+            Unit u = view.units().get(i);
+            Fighter f = actors[u.id()];
+            if (planning) {
+                int hp = draggedSlot < Board.HOME && u.cell() == draggedSlot ? 0 : u.hp();
+                int top = Math.max(56, Math.round(y(u.cell()) - step(u.cell()) * (.71f + .04f * u.piece().stars())) - 19);
+                barsDirty |= f.layout(Math.round(x(u.cell())), top, hp, u.shield(), false, -1);
                 continue;
             }
             Unit prev = previous(last, u);
             float travel = travel(u, progress);
-            float px = MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
-            float py = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
-            if (leaping(u)) py -= 45f * travel * (1 - travel);
-            Fighter f = actors[u.id()];
+            int x = (int) MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
+            f.labelY = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
+            if (leaping(u)) f.labelY -= 45f * travel * (1 - travel);
+            hasText |= time >= f.changed && time - f.changed < .49f;
             int hp = time < f.changed ? f.beforeHp : u.hp();
-            if (hp > 0) {
-                int x = (int) px;
-                int y = Math.max(58, (int) (py - step(u.cell()) * (u.piece().form().summon() ? .55f : .76f + .04f * u.piece().stars())));
-                ctx.fill(x - 24, y, x + 24, y + 8, 0xff1c1613);
-                int shield = time < f.shieldChanged ? f.beforeShield : u.shield();
-                healthBar(ctx, u, hp, shield, x - 22, x + 22, y + 2);
-                if (view.phase() == Phase.FIGHT && u.goal() > 0) {
-                    ctx.fill(x - 24, y + 8, x + 24, y + 12, 0xff1c1613);
-                    if (u.ringTicks() > 0) {
-                        ctx.fill(x - 22, y + 8, x - 22 + 44 * u.ringTicks() / 100, y + 10, 0xff25ecff);
-                    } else {
-                        for (int n = 0; n < u.goal(); n++) {
-                            ctx.fill(x - 22 + n * 44 / u.goal(), y + 8, x - 23 + (n + 1) * 44 / u.goal(),
-                                    y + 10, n < u.charge() ? 0xff69c4ff : 0xff5c5551);
-                        }
-                    }
-                }
-                for (int j = 0; j < u.piece().stars(); j++) {
-                    int sx = x - 27 - j * 6;
-                    ctx.fill(sx - 4, y, sx + 3, y + 8, 0xff271909);
-                    ctx.fill(sx - 3, y + 3, sx + 2, y + 5, 0xffffce39);
-                    ctx.fill(sx - 2, y + 1, sx + 1, y + 7, 0xffffe544);
-                }
-                if (u.markedTicks() > 0) {
-                    ctx.fill(x - 4, y - 10, x + 4, y - 7, 0xffff5263);
-                    ctx.fill(x - 2, y - 7, x + 2, y - 5, 0xffff985c);
-                }
-                if (SkillEffects.taunted(u, progress)) {
-                    int remaining = Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS);
-                    int barY = u.markedTicks() > 0 ? y + 12 : y - 4;
-                    ctx.fill(x - 23, barY, x + 23, barY + 4, 0xff142635);
-                    ctx.fill(x - 22, barY + 1, x - 22 + remaining, barY + 3, 0xff49e1ff);
-                    ctx.fill(x + 25, y - 4, x + 34, y + 10, 0xff19374a);
-                    ctx.fill(x + 28, y - 2, x + 31, y + 4, 0xffffce51);
-                    ctx.fill(x + 28, y + 5, x + 31, y + 8, 0xffffce51);
-                }
-                if (f.skill && time - f.attack < .60f) {
-                    String title = I18n.translate(u.piece().form().skill.translationKey);
-                    int pixels = MinecraftClient.getInstance().textRenderer.getWidth(title);
-                    float scale = Math.min(1.42f, 72f / Math.max(1, pixels));
-                    int half = Math.round(pixels * scale * .5f) + 4;
-                    int top = Math.max(49, y - (u.markedTicks() > 0 ? 27 : 21));
-                    ctx.fill(x - half, top, x + half, top + 16, 0xdc191322);
-                    TableScreen.label(ctx, title, x, top + 2, scale, 0xffff95, true);
-                }
+            float lift = u.piece().form().summon() ? .55f : .76f + .04f * u.piece().stars();
+            int y = Math.max(58, (int) (f.labelY - step(u.cell()) * lift));
+            int shield = time < f.shieldChanged ? f.beforeShield : u.shield();
+            boolean marked = u.markedTicks() > progress * Board.STEP_TICKS;
+            int taunt = SkillEffects.taunted(u, progress)
+                    ? Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS) : -1;
+            barsDirty |= f.layout(x, y, hp, shield, marked, taunt);
+            hasText |= hp > 0 && f.skill && time - f.attack < .60f;
+        }
+        if (barsDirty) {
+            bars.begin();
+            for (int i = 0; i < view.units().size(); i++) {
+                Unit u = view.units().get(i);
+                Fighter f = actors[u.id()];
+                if (f.barHp <= 0) continue;
+                if (planning) bars.plan(u, f.barX, f.barY);
+                else bars.combat(u, f.barX, f.barY, f.barHp, f.barShield, f.marked, f.tauntWidth, view.phase() == Phase.FIGHT);
+            }
+            bars.upload();
+            barsDirty = false;
+        }
+        bars.draw(ctx);
+        if (!hasText) return;
+        for (int i = 0; i < view.units().size(); i++) {
+            Unit u = view.units().get(i);
+            Fighter f = actors[u.id()];
+            int x = f.barX;
+            if (planning) {
+                if (f.barHp > 0) TableScreen.pieceName(ctx, u.piece(), x, f.barY + 2, 59, 1.38f);
+                continue;
+            }
+            if (f.barHp > 0 && f.skill && time - f.attack < .60f) {
+                String title = I18n.translate(u.piece().form().skill.translationKey);
+                int pixels = MinecraftClient.getInstance().textRenderer.getWidth(title);
+                float scale = Math.min(1.42f, 72f / Math.max(1, pixels));
+                int half = Math.round(pixels * scale * .5f) + 4;
+                int top = Math.max(49, f.barY - (f.marked && f.tauntWidth >= 0 ? 27 : 21));
+                ctx.fill(x - half, top, x + half, top + 16, 0xdc191322);
+                TableScreen.label(ctx, title, x, top + 2, scale, 0xffff95, true);
             }
             float elapsed = time - f.changed;
             if (elapsed >= 0 && elapsed < .49f) {
                 boolean heal = f.healthChange > 0;
-                int x = (int) px + (u.id() % 2 == 0 ? 26 : -26);
-                int y = (int) (py - 29 - elapsed * 48);
-                TableScreen.label(ctx, (heal ? "+" : "") + f.healthChange, x, y, 1.7f, heal ? 0xb6ff87 : 0xfff1b0, true);
+                int px = x + (u.id() % 2 == 0 ? 26 : -26);
+                int py = (int) (f.labelY - 29 - elapsed * 48);
+                TableScreen.label(ctx, (heal ? "+" : "") + f.healthChange, px, py, 1.7f, heal ? 0xb6ff87 : 0xfff1b0, true);
             }
         }
     }

@@ -137,6 +137,7 @@ final class TableScreen extends Screen {
     boolean showingPanels() { return game != null && lobby == null; }
 
     @Override public void removed() {
+        court.close();
         panels.close();
         music.close();
         audio.clear();
@@ -854,10 +855,12 @@ final class TableScreen extends Screen {
 
     private void drawTip(DrawContext c) {
         Form f = tooltip.form();
-        boolean showBind = game.phase() == Phase.FIGHT && tooltipUnit != null && tooltipUnit.bindLockTicks() > 0;
-        int height = showBind ? 190 : 166;
+        boolean inBattle = game.phase() == Phase.FIGHT && tooltipUnit != null;
+        boolean showBind = inBattle && tooltipUnit.bindLockTicks() > 0;
+        boolean showMark = inBattle && tooltipUnit.markedTicks() > 0;
+        int height = 166 + (showBind ? 24 : 0) + (showMark ? 24 : 0);
         int x = Math.max(10, Math.min(674, mouseX - 185));
-        int y = mouseY > 210 ? mouseY - height - 18 : mouseY + 29;
+        int y = mouseY > Math.max(210, height + 18) ? mouseY - height - 18 : mouseY + 29;
         if (shop) y = 24;
         c.fill(x, y, x + 396, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
@@ -882,6 +885,10 @@ final class TableScreen extends Screen {
             int ticks = rooted ? tooltipUnit.stun() * Board.STEP_TICKS : tooltipUnit.bindLockTicks();
             String key = rooted ? "shape_shifters_combat.unit.rooted" : "shape_shifters_combat.unit.root_protection";
             fit(c, I18n.translate(key, ticks / 20f), x + 14, y + 162, 366, 1.4f, 0x97e4ff);
+        }
+        if (showMark) {
+            fit(c, I18n.translate("shape_shifters_combat.unit.exposed", tooltipUnit.markedTicks() / 20f),
+                    x + 14, y + height - 28, 366, 1.4f, 0xff9481);
         }
     }
 
