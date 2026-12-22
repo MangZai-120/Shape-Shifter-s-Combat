@@ -1,0 +1,12 @@
+{
+  "music.wind_and_tiles.plan": {
+    "sounds": [
+      { "name": "shifter_tactics:music/wind_and_tiles_plan", "stream": true, "volume": 0.125 }
+    ]
+  },
+  "music.wind_and_tiles.fight": {
+    "sounds": [
+      { "name": "shifter_tactics:music/wind_and_tiles_fight", "stream": true, "volume": 0.125 }
+    ]
+  }
+}

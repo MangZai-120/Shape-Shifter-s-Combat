@@ -1,0 +1,52 @@
+plugins {
+    id 'fabric-loom' version '1.9-SNAPSHOT'
+}
+
+group = 'net.jackcooper'
+version = project.mod_version
+
+loom {
+    mixin {
+        add sourceSets.main, 'shifter_tactics.refmap.json'
+    }
+}
+
+repositories {
+    maven { url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/' }
+    maven { url = 'https://maven.kosmx.dev/' }
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.20.1'
+    mappings 'net.fabricmc:yarn:1.20.1+build.10:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.16.10'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.92.3+1.20.1'
+    modImplementation 'dev.kosmx.player-anim:player-animation-lib-fabric:1.0.2-rc1+1.20'
+    modImplementation 'software.bernie.geckolib:geckolib-fabric-1.20.1:4.8.4'
+    implementation 'com.eliotlash.mclib:mclib:20'
+    constraints {
+        modImplementation 'com.google.code.findbugs:jsr305:3.0.2'
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand version: project.version
+    }
+}

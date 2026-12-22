@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "shifter_tactics",
+  "version": "${version}",
+  "name": "Shape Shifter's Combat",
+  "description": "Build a team of Shifters and challenge the Phantom Spade Master or your friends in an eight-player auto battler.",
+  "environment": "*",
+  "mixins": [
+    { "config": "shifter_tactics.client.mixins.json", "environment": "client" }
+  ],
+  "entrypoints": {
+    "main": ["net.jackcooper.tactics.ShifterTactics"],
+    "client": ["net.jackcooper.tactics.client.TacticsClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": ">=0.92.3",
+    "player-animator": ">=1.0.2-rc1",
+    "geckolib": ">=4.8.4",
+    "shape-shifter-curse": ">=1.10.0",
+    "ssc_addon": ">=8.2.0-dev.21"
+  }
+}

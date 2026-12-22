@@ -1,0 +1,231 @@
+{
+  "ambientocclusion": false,
+  "gui_light": "side",
+  "textures": {
+    "particle": "#grid",
+    "grid": "minecraft:block/dark_prismarine",
+    "gold": "minecraft:block/gold_block",
+    "red": "minecraft:block/redstone_block",
+    "blue": "minecraft:block/diamond_block",
+    "visor": "minecraft:block/polished_blackstone",
+    "tile": "minecraft:block/oxidized_copper"
+  },
+  "elements": [
+    {
+      "name": "Prismarine case",
+      "from": [1, 4, 1], "to": [15, 6, 15],
+      "faces": {
+        "north": {"uv": [0, 0, 14, 2], "texture": "#grid"},
+        "east": {"uv": [0, 0, 14, 2], "texture": "#grid"},
+        "south": {"uv": [0, 0, 14, 2], "texture": "#grid"},
+        "west": {"uv": [0, 0, 14, 2], "texture": "#grid"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#grid"}
+      }
+    },
+    {
+      "name": "Brass rail",
+      "from": [1, 6, 1], "to": [15, 6.625, 15],
+      "faces": {
+        "north": {"uv": [0, 0, 14, 1], "texture": "#gold"},
+        "east": {"uv": [0, 0, 14, 1], "texture": "#gold"},
+        "south": {"uv": [0, 0, 14, 1], "texture": "#gold"},
+        "west": {"uv": [0, 0, 14, 1], "texture": "#gold"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#gold"}
+      }
+    },
+    {
+      "name": "Carved playing field",
+      "from": [2, 6.625, 2], "to": [14, 6.875, 14],
+      "faces": {
+        "north": {"uv": [0, 0, 12, 1], "texture": "#grid"},
+        "east": {"uv": [0, 0, 12, 1], "texture": "#grid"},
+        "south": {"uv": [0, 0, 12, 1], "texture": "#grid"},
+        "west": {"uv": [0, 0, 12, 1], "texture": "#grid"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#grid"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [2.3, 6.90625, 11.3], "to": [4.7, 6.90625, 13.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [5.3, 6.90625, 2.3], "to": [7.7, 6.90625, 4.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [5.3, 6.90625, 8.3], "to": [7.7, 6.90625, 10.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [8.3, 6.90625, 5.3], "to": [10.7, 6.90625, 7.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [8.3, 6.90625, 11.3], "to": [10.7, 6.90625, 13.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Oxidized copper inlay",
+      "from": [11.3, 6.90625, 2.3], "to": [13.7, 6.90625, 4.7],
+      "faces": {
+        "up": {"uv": [6, 6, 9, 9], "texture": "#tile"}
+      }
+    },
+    {
+      "name": "Red foot",
+      "from": [2, 6.875, 5], "to": [5, 7.5, 8],
+      "faces": {
+        "north": {"uv": [0, 0, 3, 1], "texture": "#red"},
+        "east": {"uv": [0, 0, 3, 1], "texture": "#red"},
+        "south": {"uv": [0, 0, 3, 1], "texture": "#red"},
+        "west": {"uv": [0, 0, 3, 1], "texture": "#red"},
+        "up": {"uv": [0, 0, 3, 3], "texture": "#red"}
+      }
+    },
+    {
+      "name": "Red collar",
+      "from": [2.5, 7.5, 5.5], "to": [4.5, 8.5, 7.5],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "east": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "south": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "west": {"uv": [0, 0, 2, 1], "texture": "#gold"}
+      }
+    },
+    {
+      "name": "Red helm",
+      "from": [1.875, 8.5, 4.875], "to": [5.125, 11, 8.125],
+      "faces": {
+        "north": {"uv": [0, 0, 4, 3], "texture": "#red"},
+        "east": {"uv": [0, 0, 4, 3], "texture": "#red"},
+        "south": {"uv": [0, 0, 4, 3], "texture": "#red"},
+        "west": {"uv": [0, 0, 4, 3], "texture": "#red"},
+        "up": {"uv": [0, 0, 4, 3], "texture": "#red"},
+        "down": {"uv": [0, 0, 4, 3], "texture": "#red"}
+      }
+    },
+    {
+      "name": "Red visor",
+      "from": [5.125, 9, 5.125], "to": [5.375, 10, 7.875],
+      "faces": {
+        "north": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "east": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "south": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "up": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "down": {"uv": [2, 2, 5, 3], "texture": "#visor"}
+      }
+    },
+    {
+      "name": "Red ear",
+      "from": [2.125, 11, 4.95], "to": [3.25, 12, 6.05],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "east": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "south": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "west": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "up": {"uv": [0, 0, 2, 2], "texture": "#red"}
+      }
+    },
+    {
+      "name": "Red ear",
+      "from": [2.125, 11, 6.95], "to": [3.25, 12, 8.05],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "east": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "south": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "west": {"uv": [0, 0, 2, 2], "texture": "#red"},
+        "up": {"uv": [0, 0, 2, 2], "texture": "#red"}
+      }
+    },
+    {
+      "name": "Blue foot",
+      "from": [11, 6.875, 8], "to": [14, 7.5, 11],
+      "faces": {
+        "north": {"uv": [0, 0, 3, 1], "texture": "#blue"},
+        "east": {"uv": [0, 0, 3, 1], "texture": "#blue"},
+        "south": {"uv": [0, 0, 3, 1], "texture": "#blue"},
+        "west": {"uv": [0, 0, 3, 1], "texture": "#blue"},
+        "up": {"uv": [0, 0, 3, 3], "texture": "#blue"}
+      }
+    },
+    {
+      "name": "Blue collar",
+      "from": [11.5, 7.5, 8.5], "to": [13.5, 8.5, 10.5],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "east": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "south": {"uv": [0, 0, 2, 1], "texture": "#gold"},
+        "west": {"uv": [0, 0, 2, 1], "texture": "#gold"}
+      }
+    },
+    {
+      "name": "Blue helm",
+      "from": [10.875, 8.5, 7.875], "to": [14.125, 11, 11.125],
+      "faces": {
+        "north": {"uv": [0, 0, 4, 3], "texture": "#blue"},
+        "east": {"uv": [0, 0, 4, 3], "texture": "#blue"},
+        "south": {"uv": [0, 0, 4, 3], "texture": "#blue"},
+        "west": {"uv": [0, 0, 4, 3], "texture": "#blue"},
+        "up": {"uv": [0, 0, 4, 3], "texture": "#blue"},
+        "down": {"uv": [0, 0, 4, 3], "texture": "#blue"}
+      }
+    },
+    {
+      "name": "Blue visor",
+      "from": [10.625, 9, 8.125], "to": [10.875, 10, 10.875],
+      "faces": {
+        "north": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "south": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "west": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "up": {"uv": [2, 2, 5, 3], "texture": "#visor"},
+        "down": {"uv": [2, 2, 5, 3], "texture": "#visor"}
+      }
+    },
+    {
+      "name": "Blue ear",
+      "from": [12.75, 11, 9.95], "to": [13.875, 12, 11.05],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "east": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "south": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "west": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "up": {"uv": [0, 0, 2, 2], "texture": "#blue"}
+      }
+    },
+    {
+      "name": "Blue ear",
+      "from": [12.75, 11, 7.95], "to": [13.875, 12, 9.05],
+      "faces": {
+        "north": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "east": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "south": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "west": {"uv": [0, 0, 2, 2], "texture": "#blue"},
+        "up": {"uv": [0, 0, 2, 2], "texture": "#blue"}
+      }
+    }
+  ],
+  "display": {
+    "gui": {"rotation": [38, 28, 0], "translation": [0, 1.15, 0], "scale": [0.8, 0.8, 0.8]},
+    "ground": {"rotation": [0, 0, 0], "translation": [0, 2, 0], "scale": [0.5, 0.5, 0.5]},
+    "fixed": {"rotation": [65, 180, 0], "translation": [0, 0, 0], "scale": [0.9, 0.9, 0.9]},
+    "thirdperson_righthand": {"rotation": [75, 10, 0], "translation": [0, 2.5, 0], "scale": [0.55, 0.55, 0.55]},
+    "thirdperson_lefthand": {"rotation": [75, 10, 0], "translation": [0, 2.5, 0], "scale": [0.55, 0.55, 0.55]},
+    "firstperson_righthand": {"rotation": [26, 20, 0], "translation": [0, 1, 0], "scale": [0.52, 0.52, 0.52]},
+    "firstperson_lefthand": {"rotation": [26, 20, 0], "translation": [0, 1, 0], "scale": [0.52, 0.52, 0.52]}
+  }
+}

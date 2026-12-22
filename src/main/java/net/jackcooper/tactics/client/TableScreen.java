@@ -1,0 +1,1080 @@
+package net.jackcooper.tactics.client;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.jackcooper.tactics.ShifterTactics;
+import net.jackcooper.tactics.Wire;
+import net.jackcooper.tactics.Wire.Directory;
+import net.jackcooper.tactics.Wire.Guest;
+import net.jackcooper.tactics.Wire.Lobby;
+import net.jackcooper.tactics.Wire.Phase;
+import net.jackcooper.tactics.Wire.Seat;
+import net.jackcooper.tactics.Wire.Unit;
+import net.jackcooper.tactics.Wire.View;
+import net.jackcooper.tactics.game.Board;
+import net.jackcooper.tactics.game.Bond;
+import net.jackcooper.tactics.game.Card;
+import net.jackcooper.tactics.game.Form;
+import net.jackcooper.tactics.game.Piece;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.resource.language.I18n;
+import net.minecraft.client.sound.PositionedSoundInstance;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.item.Item;
+import net.minecraft.item.Items;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Util;
+import org.lwjgl.glfw.GLFW;
+
+final class TableScreen extends Screen {
+    private static final int INK = 0x262626, PAPER = 0x383838, MINT = 0x166528, GOLD = 0x804600;
+    private static final int MUTED = 0x515151, RED = 0x98251b, SURFACE = 0xffffff;
+    private static final int[] COST = {0xf2e8cd, 0xf2f2f2, 0x84f47d, 0xabafff, 0xffda5b};
+    private static final int SEARCH_X = 526, SEARCH_Y = 188;
+    private static final int W = 1080, H = 608;
+    private static final int BENCH_X = 229, BENCH_Y = 492, BENCH_STEP = 78, BENCH_HEIGHT = 79;
+    private static final int SELL_X = 875, SELL_Y = 542, SELL_W = 176, SELL_H = 43;
+    private record Grab(int slot, Piece piece, int x, int y) {}
+    private record Hit(int x, int y, int w, int h, Runnable run) {
+        boolean has(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
+    }
+
+    final UUID room;
+    private final List<Hit> controls = new ArrayList<>();
+    private final long origin = Util.getMeasuringTimeMs();
+    private final Court court = new Court();
+    private final TablePanels panels = new TablePanels();
+    private List<Bond> bondOrder = List.of();
+    private final BattleAudio audio = new BattleAudio();
+    final TableMusic music = new TableMusic();
+    private View game;
+    private Lobby lobby;
+    private TextFieldWidget search;
+    private int directoryTab;
+    private String sentSearch;
+    private Guest removeFriend;
+    private List<Unit> previous = List.of();
+    private long step, fightStarted;
+    private int mouseX, mouseY;
+    private Grab grab;
+    private boolean shop, help, exiting, moved, drafting;
+    private Card hoveredCard;
+    private Piece tooltip;
+    private Bond hoveredBond;
+    private float time;
+
+    TableScreen(Wire.State state) {
+        super(Text.translatable("shifter_tactics.title"));
+        this.room = state.room();
+        update(state);
+    }
+
+    void update(Wire.State state) {
+        View next = state.game();
+        long now = Util.getMeasuringTimeMs();
+        if (next != null) {
+            if (game == null || next.round() != game.round() || next.opponent() != game.opponent()
+                    || !next.seats().equals(game.seats()) || next.coins() != game.coins()
+                    || next.xp() != game.xp() || !Arrays.equals(next.slots(), game.slots())) panels.invalidate();
+            if (game == null || game.phase() != next.phase() || game.round() != next.round()) {
+                grab = null;
+                shop = shop && next.phase() == Phase.FIGHT && next.seats().get(next.me()).rank() == 0;
+                help = exiting = false;
+                drafting = !next.offers().isEmpty();
+                previous = List.of();
+                if (next.phase() == Phase.FIGHT) fightStarted = now;
+                else if (next.phase() == Phase.PLAN) fightStarted = 0;
+                if (client != null && next.phase() != Phase.FIGHT) sound(1.35f);
+            }
+            if (next.offers().isEmpty() && drafting) {
+                drafting = false;
+                if (next.phase() == Phase.PLAN && next.round() == 1 && next.units().isEmpty()) shop = true;
+            }
+            if (game != null && game.phase() == Phase.FIGHT && !game.units().equals(next.units())) {
+                previous = game.units();
+                step = now;
+                if (client != null) audio.onStep(next.units(), step);
+            }
+        }
+        if (next != null && (game == null || game.phase() != next.phase() || !game.units().equals(next.units()))) {
+            court.update(next, previous, animationTime(now));
+        }
+        game = next;
+        lobby = state.lobby();
+        if (grab != null && (!canEdit() || !grab.piece().equals(game.slots()[grab.slot()]))) grab = null;
+    }
+
+    private void sound(float pitch) {
+        client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(), pitch, .45f));
+    }
+
+    private void send(String action) { send(action, 0, 0, ""); }
+    private void send(String action, int a, int b, String target) {
+        ClientPlayNetworking.send(Wire.ACTION, Wire.write(new Wire.Command(room, action, a, b, target)));
+    }
+
+    private float scale() { return Math.min(width / (float) W, height / (float) H); }
+    private int ux(double x) { return (int) ((x - width * .5) / scale() + W * .5); }
+    private int uy(double y) { return (int) ((y - height * .5) / scale() + H * .5); }
+
+    @Override public boolean shouldPause() { return false; }
+
+    boolean fighting() { return game != null && game.phase() == Phase.FIGHT; }
+
+    boolean showingPanels() { return game != null && lobby == null; }
+
+    @Override public void removed() {
+        panels.close();
+        music.close();
+        audio.clear();
+        Garden.clear();
+        super.removed();
+    }
+
+    @Override protected void init() {
+        panels.invalidate();
+        grab = null;
+    }
+
+    void reloadPanels() { panels.invalidate(); }
+
+    private int draggedSlot() { return grab != null && moved ? grab.slot() : -1; }
+
+    // A movement step in the original clips lasts 0.30 seconds. Slow their clocks together
+    // while leaving the shop, lobby and planning animations at normal speed.
+    private float animationTime(long now) {
+        if (fightStarted == 0) return (now - origin) * .001f;
+        return (fightStarted - origin) * .001f + (now - fightStarted) * .001f * (.30f / Board.STEP_SECONDS);
+    }
+
+    private float progress(long now) {
+        return Math.min(1, (now - step) / (1000f * Board.STEP_SECONDS));
+    }
+
+    void renderUnits(MatrixStack m, VertexConsumerProvider.Immediate buffers) {
+        if (game == null) return;
+        if (game.phase() == Phase.PLAN && (!BoardShaders.shadersEnabled() || BoardShaders.cameraPass())) {
+            // The world pass precedes Screen.render. Sample the current pointer before drawing the floor.
+            var window = client.getWindow();
+            int x = ux((int) (client.mouse.getX() * width / window.getWidth()));
+            int y = uy((int) (client.mouse.getY() * height / window.getHeight()));
+            int cell = placementCell(hoveredCell(x, y, Board.SIZE));
+            Court.drawGrid(m, buffers, cell, previewRange(cell));
+        }
+        long now = Util.getMeasuringTimeMs();
+        court.renderWorld(m, buffers, game, previous, progress(now), animationTime(now), draggedSlot());
+    }
+
+    @Override public void render(DrawContext ctx, int mx, int my, float delta) {
+        int side = (int) Math.ceil((width - W * scale()) * .5);
+        int top = (int) Math.ceil((height - H * scale()) * .5);
+        if (side > 0) {
+            ctx.fill(0, 0, side, height, 0xff181818);
+            ctx.fill(width - side, 0, width, height, 0xff181818);
+        }
+        if (top > 0) {
+            ctx.fill(0, 0, width, top, 0xff181818);
+            ctx.fill(0, height - top, width, height, 0xff181818);
+        }
+        var m = ctx.getMatrices();
+        m.push();
+        // Keep popups inside the GUI depth range at high resolutions.
+        m.translate((width - W * scale()) * .5f, (height - H * scale()) * .5f, 60);
+        m.scale(scale(), scale(), 1);
+        mouseX = ux(mx);
+        mouseY = uy(my);
+        controls.clear();
+        tooltip = null;
+        hoveredCard = null;
+        hoveredBond = null;
+        time = (Util.getMeasuringTimeMs() - origin) * .001f;
+        if (lobby != null) drawLobby(ctx);
+        else if (game != null) drawGame(ctx);
+        if (help || exiting) {
+            controls.clear();
+            m.translate(0, 0, 350);
+            ctx.fill(0, 0, W, H, 0xb509151e);
+            if (exiting) confirm(ctx);
+            else instructions(ctx);
+        } else if (hoveredCard != null) {
+            m.translate(0, 0, 280);
+            panel(ctx, 554, 58, 284, 62);
+            Vanilla.item(ctx, cardIcon(hoveredCard), 565, 71, 34);
+            fit(ctx, I18n.translate(hoveredCard.translationKey), 608, 66, 215, 1.65f, GOLD);
+            wrapped(ctx, I18n.translate(hoveredCard.descriptionKey), 608, 82, 215, 34, 1.38f, PAPER, false);
+        } else if (hoveredBond != null || tooltip != null) {
+            m.translate(0, 0, 280);
+            if (hoveredBond != null) drawBondTip(ctx, hoveredBond);
+            else drawTip(ctx);
+        }
+        ctx.draw();
+        m.pop();
+    }
+
+    static void label(DrawContext ctx, String text, int x, int y, float size, int color, boolean center) {
+        var font = MinecraftClient.getInstance().textRenderer;
+        var m = ctx.getMatrices();
+        m.push();
+        m.translate(x, y, 1);
+        m.scale(size, size, 1);
+        ctx.drawText(font, text, center ? -font.getWidth(text) / 2 : 0, 0, color | 0xff000000, (color & 0xffffff) > 0xa00000);
+        m.pop();
+    }
+
+    static void pieceName(DrawContext ctx, Piece piece, int x, int y, int width, float size) {
+        String key = piece.form().translationKey;
+        String name = I18n.translate(I18n.hasTranslation(key + ".short") ? key + ".short" : key);
+        int pixels = MinecraftClient.getInstance().textRenderer.getWidth(name);
+        label(ctx, name, x, y, Math.min(size, width / (float) Math.max(1, pixels)), 0xffffff, true);
+    }
+
+    private void center(DrawContext c, String text, int x, int y, float size, int color) {
+        label(c, text, x, y, size, color, true);
+    }
+
+    private void left(DrawContext c, String text, int x, int y, float size, int color) {
+        label(c, text, x, y, size, color, false);
+    }
+
+    private void fit(DrawContext c, String value, int x, int y, int limit, float size, int color) {
+        left(c, value, x, y, Math.min(size, limit / (float) Math.max(1, textRenderer.getWidth(value))), color);
+    }
+
+    private void centerFit(DrawContext c, String text, int x, int y, int limit, float size, int color) {
+        center(c, text, x, y, Math.min(size, limit / (float) Math.max(1, textRenderer.getWidth(text))), color);
+    }
+
+    private void wrapped(DrawContext c, String text, int x, int y, int width, int height, float size, int color, boolean centered) {
+        var lines = textRenderer.wrapLines(Text.literal(text), (int) (width / size));
+        int spacing = textRenderer.fontHeight + 2;
+        float scale = Math.min(size, height / (float) Math.max(1, lines.size() * spacing));
+        var matrices = c.getMatrices();
+        matrices.push();
+        matrices.translate(x, y + (height - lines.size() * spacing * scale) / 2, 1);
+        matrices.scale(scale, scale, 1);
+        for (var line : lines) {
+            c.drawText(textRenderer, line, centered ? -textRenderer.getWidth(line) / 2 : 0, 0,
+                    color | 0xff000000, (color & 0xffffff) > 0xa00000);
+            matrices.translate(0, spacing, 0);
+        }
+        matrices.pop();
+    }
+
+    private static String seatName(Seat seat) {
+        // A disconnected human may also be controlled by a bot. Preserve their player name.
+        String name = seat.name();
+        return seat.bot() && (name.equals(ShifterTactics.MASTER_KEY) || name.startsWith("shifter_tactics.bot."))
+                ? I18n.translate(name) : name;
+    }
+
+    private void panel(DrawContext c, int x, int y, int w, int h) {
+        Vanilla.frame(c, x, y, w, h);
+    }
+
+    private boolean over(int x, int y, int w, int h) {
+        return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+    }
+
+    private void button(DrawContext c, int x, int y, int w, int h, String text, int color, Runnable action) {
+        button(c, x, y, w, h, null, text, color, action);
+    }
+
+    private void button(DrawContext c, int x, int y, int w, int h, Item icon, String text, int color, Runnable action) {
+        button(c, x, y, w, h, icon, text, null, color, action);
+    }
+
+    private void button(DrawContext c, int x, int y, int w, int h, Item icon, String text, Item suffix, int color, Runnable action) {
+        boolean hot = action != null && over(x, y, w, h);
+        if (action != null) controls.add(new Hit(x, y, w, h, action));
+        Vanilla.button(c, x, y, w, h, hot, action != null);
+        int fg = action == null ? 0xaaaaaa : hot ? 0xffffa0 : color == GOLD ? 0xffff72 :
+                color == MINT ? 0xbaff9a : color == RED ? 0xffb29c : 0xffffff;
+        int art = icon == null ? 0 : Math.min(31, h - 9);
+        int after = suffix == null ? 0 : Math.min(23, h - 10);
+        int textWidth = Math.max(1, textRenderer.getWidth(text));
+        int padding = icon == null ? 14 : 22;
+        float size = Math.min(h >= 40 ? 2.05f : 1.65f, (w - padding - art - after) / (float) textWidth);
+        if (icon != null) Vanilla.item(c, icon, x + 8, y + (h - art) / 2, art);
+        int middle = x + (w + art - after) / 2;
+        center(c, text, middle, y + (int) ((h - size * 8) * .5f), size, fg);
+        if (suffix != null) Vanilla.item(c, suffix, middle + Math.round(textWidth * size / 2) + 5, y + (h - after) / 2, after);
+    }
+
+    private void drawLobby(DrawContext c) {
+        boolean host = lobby.host().equals(client.player.getGameProfile().getName());
+        int count = lobby.members().size();
+        c.fill(0, 0, W, H, 0x68000000);
+        panel(c, 124, 42, 832, 524);
+        Vanilla.sign(c, 140, 58, 800, 76);
+        Vanilla.item(c, ShifterTactics.BOARD, 164, 66, 56);
+        fit(c, I18n.translate("shifter_tactics.title"), 239, 81, 259, 3.1f, 0xffea98);
+        fit(c, I18n.translate(lobby.master() ? "shifter_tactics.lobby.master" : "shifter_tactics.lobby.friendly"),
+                515, 86, 148, 2, 0xffffff);
+        button(c, 678, 77, 123, 38, Items.BOOK, I18n.translate("shifter_tactics.lobby.guide"), SURFACE, () -> help = true);
+        button(c, 809, 77, 114, 38, I18n.translate("shifter_tactics.lobby.leave"), RED, () -> send("leave"));
+
+        Vanilla.item(c, Items.GOLDEN_HELMET, 156, 143, 31);
+        left(c, I18n.translate("shifter_tactics.lobby.seats"), 194, 151, 2.1f, INK);
+        left(c, count + " / 8", 413, 152, 1.95f, INK);
+        Vanilla.slot(c, 151, 182, 342, 269, 0x373737);
+        for (int i = 0; i < 8; i++) {
+            int y = 186 + i * 33;
+            boolean human = i < count;
+            String name = human ? lobby.members().get(i)
+                    : I18n.translate(i == count ? ShifterTactics.MASTER_KEY : "shifter_tactics.lobby.bot");
+            c.fill(155, y, 489, y + 31, human ? 0xff4e6544 : i % 2 == 0 ? 0xff595959 : 0xff505050);
+            if (human) Vanilla.avatar(c, name, 167, y + 3, 25);
+            else Vanilla.item(c, i == count ? Items.GOLDEN_SHOVEL : Items.ARMOR_STAND, 164, y + 1, 28);
+            fit(c, name, 207, y + 8, 198, 1.72f, human ? 0xffffff : 0xe1e1e1);
+            String role = i == 0 ? "shifter_tactics.lobby.host_label"
+                    : human ? "shifter_tactics.lobby.ready" : "shifter_tactics.lobby.npc";
+            left(c, I18n.translate(role), 424, y + 9, 1.55f,
+                    i == 0 ? 0xffe85b : human ? 0xaaff84 : 0xbbbbbb);
+        }
+
+        drawDirectory(c, lobby.directory(), host);
+        Vanilla.groove(c, 151, 466, 776);
+        String note = host ? I18n.translate("shifter_tactics.lobby.hint") : I18n.translate("shifter_tactics.lobby.guest_hint", lobby.host());
+        String notice = lobby.notice().getString();
+        fit(c, notice.isEmpty() ? note : notice, 158, 490, 477, 1.7f, INK);
+        left(c, I18n.translate("shifter_tactics.lobby.fill", 8 - count), 158, 521, 1.57f, MUTED);
+        String start = I18n.translate(host ? "shifter_tactics.lobby.start" : "shifter_tactics.lobby.wait");
+        if (lobby.seconds() >= 0) start = I18n.translate("shifter_tactics.countdown", start, lobby.seconds());
+        button(c, 674, 485, 252, 55, Items.DIAMOND_SWORD, start, GOLD, host ? () -> send("start") : null);
+        if (removeFriend != null) confirmRemoval(c, removeFriend);
+    }
+
+    private void query(int tab, int page) {
+        directoryTab = tab;
+        sentSearch = search.getText();
+        send("directory", tab, page, sentSearch);
+    }
+
+    private void tab(DrawContext c, int index, Item icon, String label) {
+        int x = 518 + index * 138;
+        if (index != directoryTab) {
+            button(c, x, 143, 132, 33, icon, label, SURFACE, () -> query(index, 0));
+            return;
+        }
+        Vanilla.slot(c, x, 143, 132, 33, 0x424242);
+        Vanilla.item(c, icon, x + 8, 147, 24);
+        centerFit(c, label, x + 80, 153, 90, 1.65f, 0xffff85);
+    }
+
+    private void drawDirectory(DrawContext c, Directory data, boolean host) {
+        if (search == null) {
+            search = new TextFieldWidget(textRenderer, 0, 0, 160, 16, Text.translatable("shifter_tactics.lobby.search"));
+            search.setPlaceholder(Text.translatable("shifter_tactics.lobby.placeholder"));
+            search.setMaxLength(32);
+            search.setText(data.search());
+            sentSearch = data.search();
+            directoryTab = data.tab();
+        }
+        tab(c, 0, Items.WRITABLE_BOOK, I18n.translate("shifter_tactics.lobby.online"));
+        tab(c, 1, Items.EMERALD, I18n.translate("shifter_tactics.lobby.friends", data.friends()));
+        tab(c, 2, Items.PAPER, I18n.translate("shifter_tactics.lobby.requests", data.requests()));
+        Vanilla.slot(c, 518, 182, 409, 269, 0x383838);
+        var m = c.getMatrices();
+        m.push();
+        m.translate(SEARCH_X, SEARCH_Y, 1);
+        m.scale(2, 2, 1);
+        search.render(c, (mouseX - SEARCH_X) / 2, (mouseY - SEARCH_Y) / 2, 0);
+        m.pop();
+        button(c, 852, 188, 68, 32, I18n.translate("shifter_tactics.lobby.clear"), SURFACE, search.getText().isEmpty() ? null : () -> {
+            search.setText("");
+            query(directoryTab, 0);
+        });
+        if (data.tab() != directoryTab || !data.search().equals(search.getText())) {
+            center(c, I18n.translate("shifter_tactics.lobby.searching"), 722, 327, 1.65f, 0xdddddd);
+            return;
+        }
+        int visible = data.guests().size();
+        for (int i = 0; i < visible; i++) drawGuest(c, data.guests().get(i), 226 + i * 36, host);
+        if (data.pages() > 1) {
+            button(c, 526, 411, 90, 32, I18n.translate("shifter_tactics.lobby.prev"), SURFACE, data.page() == 0 ? null : () -> query(data.tab(), data.page() - 1));
+            center(c, (data.page() + 1) + " / " + data.pages(), 724, 421, 1.6f, 0xffffff);
+            button(c, 829, 411, 90, 32, I18n.translate("shifter_tactics.lobby.next"), SURFACE, data.page() + 1 >= data.pages() ? null : () -> query(data.tab(), data.page() + 1));
+        } else if (visible <= 2) {
+            int floor = 366 + visible * 10, size = 112 - visible * 17;
+            CombatModels.preview(c, Form.FROST, 617, floor, size, 40, time);
+            CombatModels.preview(c, Form.FOX, 833, floor, size, -40, time + .53f);
+            c.draw();
+            Vanilla.item(c, Items.IRON_SWORD, 699, floor - 66, 47);
+            String line = switch (data.tab()) {
+                case 1 -> visible == 0 ? I18n.translate("shifter_tactics.lobby.no_friends") : I18n.translate("shifter_tactics.lobby.saved");
+                case 2 -> visible == 0 ? I18n.translate("shifter_tactics.lobby.no_requests") : I18n.translate("shifter_tactics.lobby.expires");
+                default -> visible == 0 ? I18n.translate("shifter_tactics.lobby.alone") : I18n.translate("shifter_tactics.lobby.accept_hint");
+            };
+            if (visible == 0 && !data.search().isBlank()) line = I18n.translate("shifter_tactics.lobby.no_matches");
+            centerFit(c, line, 722, 398, 377, 1.65f, 0xfff4ad);
+            center(c, host ? I18n.translate("shifter_tactics.lobby.bots") : I18n.translate("shifter_tactics.lobby.waiting"), 722, 424, 1.48f, 0xd6d6d6);
+        }
+    }
+
+    private void drawGuest(DrawContext c, Guest guest, int y, boolean host) {
+        String target = guest.uuid().toString();
+        boolean offline = guest.status() == Wire.GuestStatus.OFFLINE;
+        c.fill(524, y, 921, y + 34, over(524, y, 397, 34) ? 0xff667488 : 0xff555555);
+        if (offline) Vanilla.item(c, Items.PLAYER_HEAD, 531, y + 3, 28);
+        else Vanilla.avatar(c, guest.name(), 532, y + 4, 26);
+        fit(c, guest.name(), 568, y + 10, 159, 1.7f, offline ? 0xcccccc : 0xffffff);
+        if (guest.relation().equals("incoming")) {
+            button(c, 732, y + 1, 88, 32, I18n.translate("shifter_tactics.lobby.accept"), MINT, () -> send("acceptfriend", 0, 0, target));
+            button(c, 825, y + 1, 95, 32, I18n.translate("shifter_tactics.lobby.decline"), RED, () -> send("declinefriend", 0, 0, target));
+            return;
+        }
+        if (directoryTab == 2) {
+            center(c, I18n.translate("shifter_tactics.lobby.sent"), 776, y + 11, 1.5f, 0xffee98);
+            button(c, 825, y + 1, 95, 32, I18n.translate("shifter_tactics.lobby.cancel_request"), SURFACE, () -> send("cancelfriend", 0, 0, target));
+            return;
+        }
+        if (guest.relation().equals("friend")) {
+            if (directoryTab == 1) button(c, 732, y + 1, 88, 32, I18n.translate("shifter_tactics.lobby.remove"), RED, () -> removeFriend = guest);
+            else center(c, I18n.translate("shifter_tactics.lobby.friend"), 776, y + 11, 1.5f, 0xbaff9a);
+        } else if (guest.relation().equals("outgoing")) {
+            button(c, 732, y + 1, 88, 32, I18n.translate("shifter_tactics.lobby.cancel_request"), SURFACE, () -> send("cancelfriend", 0, 0, target));
+        } else {
+            button(c, 732, y + 1, 88, 32, I18n.translate("shifter_tactics.lobby.add"), SURFACE, () -> send("addfriend", 0, 0, target));
+        }
+        boolean canInvite = host && guest.status() == Wire.GuestStatus.AVAILABLE;
+        button(c, 825, y + 1, 95, 32, I18n.translate(canInvite ? "shifter_tactics.lobby.invite" : guest.status().translationKey),
+                MINT, canInvite ? () -> send("invite", 0, 0, guest.name()) : null);
+    }
+
+    private void confirmRemoval(DrawContext c, Guest guest) {
+        controls.clear();
+        c.getMatrices().translate(0, 0, 350);
+        c.fill(0, 0, W, H, 0x99000000);
+        panel(c, 307, 211, 466, 180);
+        center(c, I18n.translate("shifter_tactics.lobby.confirm"), 540, 240, 2.3f, INK);
+        center(c, guest.name(), 540, 280, 2.1f, RED);
+        button(c, 353, 324, 170, 39, I18n.translate("shifter_tactics.lobby.cancel"), SURFACE, () -> removeFriend = null);
+        button(c, 559, 324, 170, 39, I18n.translate("shifter_tactics.lobby.confirm_remove"), RED, () -> {
+            send("unfriend", 0, 0, guest.uuid().toString());
+            removeFriend = null;
+        });
+    }
+
+    // In 1.20.1 managed DrawContext batching keeps the combat bars in one GUI buffer.
+    @SuppressWarnings("deprecation")
+    private void drawGame(DrawContext c) {
+        Seat self = game.seats().get(game.me());
+        boolean plan = game.phase() == Phase.PLAN && self.rank() == 0;
+        boolean active = plan && !self.ready();
+        long now = Util.getMeasuringTimeMs();
+        float progress = progress(now);
+        int hover = hoveredCell(mouseX, mouseY, Board.SIZE);
+        int range = previewRange(placementCell(hover));
+        c.draw(() -> court.drawLabels(c, game, previous, progress, draggedSlot(), animationTime(now)));
+        if (!shop && !drafting && grab == null) {
+            for (Unit u : game.units()) if (u.cell() == hover && u.hp() > 0) tooltip = u.piece();
+        }
+        panels.draw(c, () -> drawPanels(c));
+        Vanilla.item(c, Items.ENCHANTED_BOOK, 28, 81, 28);
+        for (int i = 0; i < bondOrder.size(); i++) {
+            int y = 115 + 33 * i;
+            if (!over(23, y, 174, 31)) continue;
+            hoveredBond = bondOrder.get(i);
+            c.drawBorder(26, y, 28, 28, 0xfffefcae);
+        }
+        Vanilla.item(c, Items.CLOCK, 358, 14, 25);
+        String stage = switch (game.phase()) {
+            case PLAN -> I18n.translate("shifter_tactics.hud.plan");
+            case FIGHT -> I18n.translate("shifter_tactics.hud.fight");
+            case RESULT -> I18n.translate("shifter_tactics.hud.result_phase");
+            case END -> I18n.translate("shifter_tactics.hud.end");
+        };
+        if (game.phase() != Phase.END) stage = I18n.translate("shifter_tactics.countdown", stage, game.seconds());
+        centerFit(c, stage, 550, 20, 100, 1.78f,
+                active && game.seconds() <= 5 ? 0xff987d : 0xffeb76);
+        button(c, 14, 14, 97, 38, Items.BOOK, I18n.translate("shifter_tactics.hud.rules"), SURFACE, () -> help = true);
+        button(c, 115, 14, 93, 38, Items.OAK_DOOR, I18n.translate("shifter_tactics.hud.leave"), SURFACE, () -> exiting = true);
+        if (plan && !game.offers().isEmpty()) {
+            button(c, 215, 14, 120, 38, Items.BOOKSHELF, I18n.translate("shifter_tactics.hud.perk"), GOLD, this::openDraft);
+        }
+        for (int i = 0; i < game.cards().size(); i++) {
+            int x = 745 + i * 32;
+            Card card = game.cards().get(i);
+            boolean hot = over(x, 14, 31, 31);
+            Vanilla.slot(c, x, 14, 31, 31, hot ? 0xb79649 : 0x4a4245);
+            Vanilla.item(c, cardIcon(card), x + 3, 17, 25);
+            if (hot) hoveredCard = card;
+        }
+        if (range > 0) {
+            c.fill(440, 65, 640, 94, 0xdb13242e);
+            centerFit(c, I18n.translate("shifter_tactics.hud.range", I18n.translate(grab.piece().form().reach.translationKey), range),
+                    540, 73, 190, 1.62f, 0x9bf6ff);
+        } else if (plan && !drafting && !shop && grab == null) {
+            c.fill(442, 67, 638, 92, 0xab171311);
+            centerFit(c, I18n.translate("shifter_tactics.hud.hidden"), 540, 73, 185, 1.65f, 0xffedb1);
+        }
+        dock(c, plan, active);
+        if (self.rank() > 0 || game.phase() == Phase.END) {
+            controls.clear();
+            tooltip = null;
+            hoveredBond = null;
+            c.getMatrices().translate(0, 0, 160);
+            panel(c, 334, 185, 412, 217);
+            Vanilla.item(c, self.rank() == 1 ? Items.GOLDEN_HELMET : Items.IRON_SWORD, 380, 209, 42);
+            centerFit(c, self.rank() == 1 ? I18n.translate("shifter_tactics.hud.won") : I18n.translate("shifter_tactics.hud.placed", self.rank()), 540, 220, 218, 3.1f, GOLD);
+            centerFit(c, I18n.translate("shifter_tactics.hud.result", game.round(), game.notice().getString()), 540, 279, 382, 1.8f, PAPER);
+            button(c, 443, 327, 194, 44, I18n.translate("shifter_tactics.hud.return"), MINT, () -> {
+                if (game.phase() != Phase.END) send("leave");
+                close();
+            });
+        } else if (drafting && active) {
+            drawDraft(c);
+        } else if (shop && canShop()) {
+            c.getMatrices().translate(0, 0, 170);
+            tooltip = null;
+            drawShop(c);
+        } else if (draggedSlot() >= 0) {
+            tooltip = null;
+            c.getMatrices().translate(0, 0, 150);
+            boolean selling = inSale(mouseX, mouseY);
+            int previewX = selling ? SELL_X + SELL_W / 2 : mouseX;
+            int previewY = selling ? SELL_Y - 13 : mouseY + 17;
+            CombatModels.preview(c, grab.piece().form(), previewX, previewY, selling ? 33 : 64, -25, time);
+        }
+    }
+
+    private void ready() {
+        grab = null;
+        shop = false;
+        if (!game.offers().isEmpty()) openDraft();
+        else send("ready");
+    }
+
+    private void openDraft() {
+        grab = null;
+        shop = false;
+        drafting = true;
+    }
+
+    private static Item cardIcon(Card card) {
+        return switch (card) {
+            case MINE -> Items.GOLD_ORE;
+            case MARKET -> Items.EMERALD;
+            case BARK -> Items.SHIELD;
+            case FANG -> Items.IRON_SWORD;
+            case SPARK -> Items.BLAZE_POWDER;
+            case SPRING -> Items.GOLDEN_APPLE;
+            case ROOT -> Items.MANGROVE_ROOTS;
+            case BANISH -> Items.TOTEM_OF_UNDYING;
+            case FINISH -> Items.SPECTRAL_ARROW;
+        };
+    }
+
+    private void pick(int round, Card card) {
+        if (drafting && canEdit() && game.round() == round && game.offers().contains(card)) {
+            send("card", round, card.ordinal(), "");
+        }
+    }
+
+    private void drawDraft(DrawContext c) {
+        controls.clear();
+        tooltip = null;
+        hoveredCard = null;
+        hoveredBond = null;
+        c.getMatrices().translate(0, 0, 170);
+        c.fill(0, 0, W, H, 0x790c0a0b);
+        panel(c, 226, 125, 628, 322);
+        Vanilla.item(c, Items.ENCHANTED_BOOK, 247, 141, 35);
+        left(c, I18n.translate("shifter_tactics.draft.title"), 295, 149, 2.28f, INK);
+        int round = game.round();
+        fit(c, I18n.translate("shifter_tactics.draft.time", round, game.seconds()), 593, 152, 230, 1.7f, GOLD);
+        Vanilla.groove(c, 245, 183, 588);
+        for (int i = 0; i < game.offers().size(); i++) {
+            Card card = game.offers().get(i);
+            int x = 246 + 198 * i;
+            boolean hot = over(x, 200, 192, 179);
+            Vanilla.slot(c, x, 200, 192, 179, hot ? 0x584932 : 0x383838);
+            if (hot) c.drawBorder(x, 200, 192, 179, 0xffffdf79);
+            Vanilla.item(c, cardIcon(card), x + 73, 213, 46);
+            centerFit(c, I18n.translate(card.translationKey), x + 96, 267, 176, 2.08f, 0xffe887);
+            wrapped(c, I18n.translate(card.descriptionKey), x + 96, 288, 171, 46, 1.45f, 0xffffff, true);
+            Vanilla.button(c, x + 9, 337, 174, 34, hot, true);
+            center(c, I18n.translate("shifter_tactics.draft.pick", i + 1), x + 96, 347, 1.65f, hot ? 0xffff87 : 0xffffff);
+            controls.add(new Hit(x, 200, 192, 179, () -> pick(round, card)));
+        }
+        fit(c, I18n.translate("shifter_tactics.draft.hint"), 248, 404, 419, 1.6f, MUTED);
+        button(c, 694, 391, 139, 37, I18n.translate("shifter_tactics.draft.later"), SURFACE, () -> drafting = false);
+    }
+
+    private void standings(DrawContext c) {
+        panel(c, 854, 71, 212, 332);
+        Vanilla.item(c, Items.GOLDEN_HELMET, 868, 80, 29);
+        left(c, I18n.translate("shifter_tactics.hud.players"), 905, 87, 1.8f, INK);
+        Vanilla.heart(c, 1028, 86, 18);
+        Vanilla.slot(c, 865, 112, 190, 279, 0x303030);
+        List<Integer> order = IntStream.range(0, 8).boxed().sorted(Comparator.comparingInt(i -> {
+            Seat s = game.seats().get(i);
+            return s.rank() == 0 ? -s.hp() : s.rank();
+        })).toList();
+        int y = 116;
+        for (int i : order) {
+            Seat s = game.seats().get(i);
+            boolean self = i == game.me(), other = i == game.opponent();
+            int color = self ? 0xafff83 : other ? 0xffb090 : s.hp() <= 0 ? 0xababab : 0xffffff;
+            c.fill(869, y, 1051, y + 32, self ? 0xff395538 : other ? 0xff713e38 : 0xff505050);
+            if (s.bot()) Vanilla.item(c, s.name().equals(ShifterTactics.MASTER_KEY) ? Items.GOLDEN_SHOVEL : Items.ARMOR_STAND, 871, y + 3, 24);
+            else Vanilla.avatar(c, s.name(), 873, y + 5, 20);
+            fit(c, seatName(s), 900, y + 5, 111, 1.48f, color);
+            center(c, s.rank() > 0 ? "#" + s.rank() : "" + s.hp(), 1030, y + 5, 1.53f, color);
+            c.fill(900, y + 22, 1044, y + 27, 0xff321e1e);
+            c.fill(900, y + 22, 900 + 144 * s.hp() / Board.LIFE, y + 27, self ? 0xff6bd04a : 0xffe05044);
+            y += 34;
+        }
+    }
+
+    private void bonds(DrawContext c) {
+        Map<Bond, Integer> counts = Bond.count(game.slots());
+        for (Bond bond : Bond.values()) counts.putIfAbsent(bond, 0);
+        panel(c, 14, 71, 194, 59 + counts.size() * 33);
+        left(c, I18n.translate("shifter_tactics.hud.bonds"), 62, 87, 1.79f, INK);
+        left(c, "2 / 4", 154, 89, 1.37f, MUTED);
+        int y = 115;
+        bondOrder = counts.keySet().stream().sorted(Comparator.comparingInt(b -> -counts.get(b))).toList();
+        for (Bond bond : bondOrder) {
+            int n = counts.get(bond);
+            Vanilla.slot(c, 26, y, 28, 28, 0x888888);
+            Vanilla.item(c, Vanilla.icon(bond), 28, y + 2, 24);
+            fit(c, I18n.translate(bond.translationKey), 64, y + 7, 50, 1.75f, n >= 2 ? MINT : MUTED);
+            for (int k = 0; k < 4; k++) {
+                int sx = 117 + k * 18 + (k >= 2 ? 4 : 0);
+                Vanilla.slot(c, sx, y + 6, 17, 16, k < n ? bond.color : 0x616161);
+            }
+            y += 33;
+        }
+    }
+
+    private void drawPanels(DrawContext c) {
+        panel(c, 344, 5, 392, 45);
+        fit(c, I18n.translate("shifter_tactics.hud.round", game.round()), 391, 20, 99, 1.77f, INK);
+        Vanilla.slot(c, 495, 13, 110, 29, 0x353535);
+        Vanilla.heart(c, 621, 17, 20);
+        left(c, game.seats().get(game.me()).hp() + " / " + Board.LIFE, 653, 20, 1.7f, INK);
+        if (game.opponent() >= 0) {
+            panel(c, 844, 10, 222, 46);
+            Vanilla.item(c, Items.IRON_SWORD, 855, 19, 26);
+            fit(c, I18n.translate(game.echo() ? "shifter_tactics.hud.mirror" : "shifter_tactics.hud.versus",
+                    seatName(game.seats().get(game.opponent()))), 888, 26, 161, 1.63f, RED);
+        }
+        standings(c);
+        bonds(c);
+        int deployed = 0;
+        for (int i = 0; i < Board.HOME; i++) if (game.slots()[i] != null) deployed++;
+        int level = game.seats().get(game.me()).level();
+        panel(c, 14, 406, 194, 66);
+        Vanilla.item(c, Items.IRON_CHESTPLATE, 30, 415, 23);
+        left(c, I18n.translate("shifter_tactics.hud.units", deployed, level), 64, 420, 1.69f, INK);
+        Vanilla.item(c, Items.GOLD_INGOT, 30, 439, 24);
+        left(c, I18n.translate("shifter_tactics.hud.gold", game.coins()), 64, 444, 1.69f, GOLD);
+
+        panel(c, 12, 481, W - 24, 122);
+        left(c, I18n.translate("shifter_tactics.hud.level", level), 32, 499, 2, INK);
+        left(c, level == Board.MAX_LEVEL ? I18n.translate("shifter_tactics.hud.max_level") : I18n.translate("shifter_tactics.hud.xp", game.xp(), Board.xpNeeded(level)), 102, 501, 1.55f, INK);
+        Vanilla.experience(c, 31, 522, 169, level == Board.MAX_LEVEL ? 1 : game.xp() / (float) Board.xpNeeded(level));
+        for (int i = 0; i < Board.SLOTS - Board.HOME; i++) {
+            Vanilla.slot(c, BENCH_X + i * BENCH_STEP, BENCH_Y, 75, BENCH_HEIGHT, 0x848484);
+        }
+    }
+
+    private void dock(DrawContext c, boolean plan, boolean active) {
+        int level = game.seats().get(game.me()).level();
+        button(c, 29, 545, 173, 38, Items.EXPERIENCE_BOTTLE, I18n.translate("shifter_tactics.hud.buy_xp"), Items.GOLD_INGOT, SURFACE,
+                canShop() && level < Board.MAX_LEVEL ? () -> send("level") : null);
+        for (int i = Board.HOME; i < Board.SLOTS; i++) {
+            int x = BENCH_X + (i - Board.HOME) * BENCH_STEP;
+            Piece p = game.slots()[i];
+            boolean hot = over(x, BENCH_Y, 75, BENCH_HEIGHT);
+            if (hot || i == draggedSlot()) Vanilla.slot(c, x, BENCH_Y, 75, BENCH_HEIGHT, i == draggedSlot() ? 0x6888a1 : 0xb5b5b5);
+            if (p != null && i != draggedSlot()) {
+                CombatModels.preview(c, p.form(), x + 37, 544, 43, -27, time + i * .34f);
+                if (hot && grab == null) tooltip = p;
+                for (int n = 0; n < p.stars(); n++) c.fill(x + 5 + n * 8, 497, x + 11 + n * 8, 503, 0xffffda5a);
+                c.fill(x + 2, 551, x + 73, 569, 0xff353535);
+                pieceName(c, p, x + 37, 554, 66, 1.48f);
+            }
+        }
+        c.draw();
+        boolean dragging = draggedSlot() >= 0;
+        boolean selling = dragging && inSale(mouseX, mouseY);
+        if (selling) Vanilla.slot(c, SELL_X, 493, SELL_W, 42, 0x757575);
+        else button(c, 875, 493, 176, 42, Items.CHEST,
+                I18n.translate(shop ? "shifter_tactics.hud.hide_shop" : "shifter_tactics.hud.shop"),
+                GOLD, canShop() ? () -> shop = !shop : null);
+        boolean choose = active && !game.offers().isEmpty();
+        String action = choose ? "shifter_tactics.hud.choose" : !plan ? "shifter_tactics.hud.auto"
+                : active ? "shifter_tactics.hud.ready" : "shifter_tactics.hud.unready";
+        button(c, 867, 418, 187, 47, choose ? Items.BOOK : Items.DIAMOND_SWORD,
+                I18n.translate(action), MINT, plan ? this::ready : null);
+        Vanilla.slot(c, SELL_X, SELL_Y, SELL_W, SELL_H, selling ? 0x9e3729 : dragging ? 0x755735 : 0x555555);
+        Vanilla.item(c, Items.GOLD_INGOT, SELL_X + 9, SELL_Y + 8, 27);
+        String sale = dragging ? I18n.translate(selling ? "shifter_tactics.hud.release" : "shifter_tactics.hud.sell", grab.piece().value())
+                : fighting() ? I18n.translate("shifter_tactics.hud.planning_only") : I18n.translate("shifter_tactics.hud.drop");
+        centerFit(c, sale, SELL_X + 103, SELL_Y + 14, 125, 1.68f, dragging ? 0xffec85 : active ? 0xffffff : 0xbdbdbd);
+        String notice = game.notice().getString();
+        String msg = dragging ? I18n.translate("shifter_tactics.hud.drag", I18n.translate(grab.piece().form().translationKey))
+                : !notice.isBlank() ? notice : fighting() ? I18n.translate("shifter_tactics.hud.buy_hint")
+                : !plan ? "" : !active ? I18n.translate("shifter_tactics.hud.waiting")
+                : game.units().isEmpty() ? I18n.translate("shifter_tactics.hud.deploy_hint")
+                : I18n.translate("shifter_tactics.hud.controls");
+        centerFit(c, msg, 540, 578, 606, 1.52f, notice.isBlank() ? INK : GOLD);
+        if (game.phase() == Phase.RESULT) {
+            panel(c, 368, 229, 344, 68);
+            centerFit(c, notice, 540, 252, 316, 2.25f, GOLD);
+        }
+    }
+
+    private void drawShop(DrawContext c) {
+        panel(c, 216, 200, 628, 277);
+        int level = game.seats().get(game.me()).level();
+        Vanilla.slot(c, 229, 212, 601, 30, 0x383838);
+        fit(c, I18n.translate("shifter_tactics.shop.odds", level), 242, 220, 122, 1.58f, 0xffffff);
+        for (int tier = 1; tier <= 4; tier++) {
+            int x = 374 + (tier - 1) * 114;
+            fit(c, I18n.translate("shifter_tactics.shop.chance", tier, Board.shopChance(level, tier)), x, 220, 105, 1.57f, COST[tier]);
+        }
+        Vanilla.item(c, Items.CHEST, 232, 250, 35);
+        left(c, I18n.translate("shifter_tactics.hud.shop"), 275, 259, 2.03f, INK);
+        Vanilla.item(c, Items.GOLD_INGOT, 381, 251, 30);
+        left(c, "" + game.coins(), 421, 259, 1.85f, GOLD);
+        button(c, 475, 250, 133, 35, Items.TRIPWIRE_HOOK, game.lock() ? I18n.translate("shifter_tactics.shop.unlock") : I18n.translate("shifter_tactics.shop.lock"),
+                game.lock() ? MINT : SURFACE, () -> send("lock"));
+        if (game.freeRolls() > 0) {
+            button(c, 613, 250, 126, 35, Items.COMPASS, I18n.translate("shifter_tactics.shop.free", game.freeRolls()), MINT, () -> send("roll"));
+        } else {
+            button(c, 613, 250, 126, 35, Items.COMPASS, I18n.translate("shifter_tactics.shop.roll"), Items.GOLD_INGOT, GOLD, () -> send("roll"));
+        }
+        button(c, 744, 250, 84, 35, I18n.translate("shifter_tactics.shop.hide"), SURFACE, () -> shop = false);
+        for (int i = 0; i < game.shop().length; i++) {
+            int x = 229 + i * 122;
+            Form form = game.shop()[i];
+            boolean hot = over(x, 296, 114, 166);
+            Vanilla.slot(c, x, 296, 114, 166, form == null ? 0x707070 : hot ? 0x686868 : 0x464646);
+            if (form == null) {
+                center(c, I18n.translate("shifter_tactics.shop.sold"), x + 57, 369, 1.67f, 0xd3d3d3);
+                continue;
+            }
+            c.fill(x + 2, 298, x + 112, 302, 0xff000000 | COST[form.price]);
+            centerFit(c, I18n.translate(form.translationKey), x + 57, 305, 106, 1.5f, COST[form.price]);
+            centerFit(c, I18n.translate(form.reach.translationKey), x + 57, 321, 106, 1.19f, 0xffeeaa);
+            CombatModels.preview(c, form, x + 57, 392, 54, hot ? time * 53 : -29, time + i * .4f);
+            centerFit(c, I18n.translate(form.clan.translationKey) + " · " + I18n.translate(form.role.translationKey),
+                    x + 57, 401, 106, 1.36f, 0xffffff);
+            int slot = i;
+            Vanilla.button(c, x + 4, 423, 106, 35, hot, game.coins() >= form.price);
+            Vanilla.item(c, Items.GOLD_INGOT, x + 16, 427, 25);
+            center(c, I18n.translate("shifter_tactics.shop.price", form.price), x + 72, 434, 1.53f, game.coins() < form.price ? 0xff9f92 : 0xffff82);
+            controls.add(new Hit(x, 296, 114, 166, () -> send("buy", slot, form.ordinal(), "")));
+            if (hot) tooltip = new Piece(form, 1);
+        }
+        c.draw();
+    }
+
+    private void drawBondTip(DrawContext c, Bond bond) {
+        EnumSet<Form> field = EnumSet.noneOf(Form.class);
+        EnumSet<Form> bench = EnumSet.noneOf(Form.class);
+        EnumSet<Form> missing = EnumSet.noneOf(Form.class);
+        for (Form f : Form.values()) {
+            if (!f.summon() && (f.clan == bond || f.role == bond)) missing.add(f);
+        }
+        // Scan the board first, so a duplicate in reserve never counts toward the next tier.
+        for (int i = 0; i < game.slots().length; i++) {
+            Piece p = game.slots()[i];
+            if (p != null && missing.remove(p.form())) (i < Board.HOME ? field : bench).add(p.form());
+        }
+        int count = field.size();
+        int next = count < 2 ? 2 : 4;
+        String progress = count >= 4 ? I18n.translate("shifter_tactics.bond.highest") : I18n.translate("shifter_tactics.bond.need", next - count, next);
+        List<String> deployed = bondLines(field);
+        List<String> reserved = bondLines(bench);
+        List<String> absent = bondLines(missing);
+        int height = 123 + 22 * (deployed.size() + reserved.size() + absent.size());
+        int x = 226, y = Math.max(60, Math.min(471 - height, mouseY - 54));
+        c.fill(x, y, x + 418, y + height, 0xfa100010);
+        c.drawBorder(x + 2, y + 2, 414, height - 4, 0xff5522aa);
+        fit(c, I18n.translate("shifter_tactics.bond.count", I18n.translate(bond.translationKey), count), x + 15, y + 14, 135, 1.9f, bond.color);
+        fit(c, progress, x + 156, y + 16, 246, 1.62f, 0xffdd79);
+        fit(c, I18n.translate(bond.descriptionKey), x + 15, y + 44, 388, 1.55f, 0xffffff);
+        fit(c, I18n.translate("shifter_tactics.bond.hint"), x + 15, y + 69, 388, 1.4f, 0xc0b9c6);
+        c.fill(x + 15, y + 91, x + 403, y + 92, 0xff594866);
+        int line = bondGroup(c, x, y + 103, I18n.translate("shifter_tactics.bond.field"), deployed, 0x9dff8c);
+        line = bondGroup(c, x, line, I18n.translate("shifter_tactics.bond.bench"), reserved, 0x88dfff);
+        bondGroup(c, x, line, I18n.translate("shifter_tactics.bond.missing"), absent, 0xffb1a5);
+    }
+
+    private List<String> bondLines(EnumSet<Form> forms) {
+        if (forms.isEmpty()) return List.of(I18n.translate("shifter_tactics.bond.none"));
+        List<String> lines = new ArrayList<>();
+        String line = "";
+        for (Form f : forms) {
+            String name = I18n.translate(f.translationKey);
+            String next = line.isEmpty() ? name : line + I18n.translate("shifter_tactics.bond.separator") + name;
+            if (!line.isEmpty() && textRenderer.getWidth(next) * 1.52f > 310) {
+                lines.add(line);
+                line = name;
+            } else line = next;
+        }
+        lines.add(line);
+        return lines;
+    }
+
+    private int bondGroup(DrawContext c, int x, int y, String title, List<String> lines, int color) {
+        fit(c, title, x + 15, y, 70, 1.52f, color);
+        for (String line : lines) {
+            fit(c, line, x + 91, y, 310, 1.52f, 0xffffff);
+            y += 22;
+        }
+        return y;
+    }
+
+    private void drawTip(DrawContext c) {
+        Form f = tooltip.form();
+        int x = Math.max(10, Math.min(674, mouseX - 185));
+        int y = mouseY > 210 ? mouseY - 184 : mouseY + 29;
+        if (shop) y = 24;
+        c.fill(x, y, x + 396, y + 166, 0xfa100010);
+        c.drawBorder(x + 2, y + 2, 392, 162, 0xff5522aa);
+        fit(c, I18n.translate("shifter_tactics.unit.name", I18n.translate(f.translationKey), tooltip.stars()),
+                x + 14, y + 13, 249, 1.85f, COST[f.price]);
+        fit(c, f.summon() ? I18n.translate("shifter_tactics.unit.summon") : I18n.translate(f.clan.translationKey) + " / " + I18n.translate(f.role.translationKey),
+                x + 273, y + 16, 110, 1.45f, 0x85ff99);
+        fit(c, I18n.translate("shifter_tactics.unit.stats", tooltip.hp(), tooltip.power(), I18n.translate(f.reach.translationKey), f.range),
+                x + 14, y + 38, 366, 1.6f, 0xffffff);
+        String skill = I18n.translate(f.skill.translationKey);
+        if (!f.summon()) skill = I18n.translate("shifter_tactics.unit.charge", skill, f.charge());
+        wrapped(c, skill + "   " + I18n.translate(f.skill.descriptionKey), x + 14, y + 59, 366, 48, 1.43f, 0xffda65, false);
+        if (f.summon()) {
+            fit(c, I18n.translate("shifter_tactics.unit.excluded"), x + 14, y + 118, 366, 1.42f, 0xc3c3c3);
+        } else {
+            bondEffect(c, f.clan, x + 14, y + 112);
+            bondEffect(c, f.role, x + 14, y + 136);
+        }
+    }
+
+    private void bondEffect(DrawContext c, Bond bond, int x, int y) {
+        fit(c, I18n.translate(bond.translationKey) + "   " + I18n.translate(bond.descriptionKey), x, y, 366, 1.35f, 0xc3c3c3);
+    }
+
+    private void instructions(DrawContext c) {
+        panel(c, 208, 62, 664, 475);
+        left(c, I18n.translate("shifter_tactics.guide.title"), 245, 94, 2.7f, GOLD);
+        String[] lines = {
+            I18n.translate("shifter_tactics.guide.pair"),
+            I18n.translate("shifter_tactics.guide.life", Board.LIFE),
+            I18n.translate("shifter_tactics.guide.drag"),
+            I18n.translate("shifter_tactics.guide.deploy"),
+            I18n.translate("shifter_tactics.guide.shop"),
+            I18n.translate("shifter_tactics.guide.upgrade"),
+            I18n.translate("shifter_tactics.guide.range"),
+            I18n.translate("shifter_tactics.guide.bonds"),
+            I18n.translate("shifter_tactics.guide.income"),
+            I18n.translate("shifter_tactics.guide.perks"),
+            I18n.translate("shifter_tactics.guide.level", Board.MAX_LEVEL, Board.MAX_LEVEL),
+            I18n.translate("shifter_tactics.guide.fight", Board.FIGHT_SECONDS),
+            I18n.translate("shifter_tactics.guide.mirror"),
+            I18n.translate("shifter_tactics.guide.world")
+        };
+        for (int i = 0; i < lines.length; i++) fit(c, lines[i], 245, 137 + i * 23, 594, 1.65f, i % 2 == 0 ? PAPER : MUTED);
+        button(c, 450, 473, 180, 40, I18n.translate("shifter_tactics.guide.back"), MINT, () -> help = false);
+    }
+
+    private void confirm(DrawContext c) {
+        panel(c, 307, 211, 466, 180);
+        center(c, I18n.translate("shifter_tactics.guide.leave"), 540, 241, 2.3f, PAPER);
+        centerFit(c, I18n.translate("shifter_tactics.guide.warning"), 540, 284, 423, 1.6f, MUTED);
+        button(c, 353, 324, 170, 39, I18n.translate("shifter_tactics.guide.stay"), MINT, () -> exiting = false);
+        button(c, 559, 324, 170, 39, I18n.translate("shifter_tactics.guide.confirm"), RED, () -> send("leave"));
+    }
+
+    private int placementCell(int hover) {
+        if (!canEdit() || shop || drafting || help || exiting) return -1;
+        int cell = grab != null && !moved ? grab.slot() : hover;
+        return cell < Board.HOME ? cell : -1;
+    }
+
+    private int previewRange(int cell) {
+        return grab != null && cell >= 0 ? grab.piece().form().range : 0;
+    }
+
+    private int hoveredCell(double x, double y, int count) {
+        int tile = Court.cellAt(x, y, count);
+        if (grab != null || (tile >= 0 && tile < Board.HOME && game.slots()[tile] != null)) return tile;
+        for (Unit unit : game.units()) {
+            int i = unit.cell();
+            if (i >= count || unit.hp() <= 0) continue;
+            double lift = Court.y(i) - y;
+            if (lift > 0 && lift < Court.step(i) * .6 && Math.abs(x - Court.x(i)) < Court.step(i) * .24) return i;
+        }
+        return tile;
+    }
+
+    private int slot(double x, double y) {
+        if (y >= BENCH_Y && y < BENCH_Y + BENCH_HEIGHT && x >= BENCH_X
+                && x < BENCH_X + (Board.SLOTS - Board.HOME) * BENCH_STEP)
+            return Board.HOME + (int) ((x - BENCH_X) / BENCH_STEP);
+        return hoveredCell(x, y, Board.HOME);
+    }
+
+    private static boolean inSale(int x, int y) {
+        return x >= SELL_X && x < SELL_X + SELL_W && y >= SELL_Y && y < SELL_Y + SELL_H;
+    }
+
+    private boolean canEdit() {
+        return game != null && game.phase() == Phase.PLAN && game.seats().get(game.me()).rank() == 0
+                && !game.seats().get(game.me()).ready();
+    }
+
+    private boolean canShop() {
+        return canEdit() || fighting() && game.seats().get(game.me()).rank() == 0;
+    }
+
+    private boolean canSearch() {
+        return lobby != null && !help && removeFriend == null && search != null;
+    }
+
+    @Override public void tick() {
+        super.tick();
+        audio.tick();
+        if (lobby != null && search != null) {
+            search.tick();
+            if (!search.getText().equals(sentSearch)) query(directoryTab, 0);
+        }
+    }
+
+    @Override public boolean charTyped(char chr, int modifiers) {
+        if (canSearch() && search.isFocused()) return search.charTyped(chr, modifiers);
+        return super.charTyped(chr, modifiers);
+    }
+
+    @Override public boolean mouseScrolled(double mx, double my, double amount) {
+        if (!canSearch() || amount == 0 || ux(mx) < 518 || ux(mx) >= 927 || uy(my) < 182 || uy(my) >= 451)
+            return super.mouseScrolled(mx, my, amount);
+        Directory data = lobby.directory();
+        int next = data.page() + (amount < 0 ? 1 : -1);
+        if (next >= 0 && next < data.pages()) query(directoryTab, next);
+        return true;
+    }
+
+    @Override public boolean mouseClicked(double mx, double my, int button) {
+        int x = ux(mx), y = uy(my);
+        if (grab != null) {
+            grab = null;
+            return true;
+        }
+        if (canSearch()) {
+            double sx = (x - SEARCH_X) / 2d, sy = (y - SEARCH_Y) / 2d;
+            boolean inside = search.isMouseOver(sx, sy);
+            search.setFocused(inside);
+            if (inside) {
+                search.mouseClicked(sx, sy, button);
+                return true;
+            }
+        }
+        if (button == 0) {
+            for (int i = controls.size() - 1; i >= 0; i--) {
+                Hit hit = controls.get(i);
+                if (hit.has(x, y)) { sound(1); hit.run.run(); return true; }
+            }
+        }
+        if (lobby != null || exiting || help || drafting) return true;
+        if (shop && y < 480) {
+            if (x < 216 || x >= 844 || y < 200 || y >= 477) shop = false;
+            return true;
+        }
+        if (!canEdit()) return true;
+        if (button != 0) return true;
+        int at = slot(x, y);
+        if (at >= 0 && game.slots()[at] != null) {
+            grab = new Grab(at, game.slots()[at], x, y);
+            moved = false;
+        }
+        return true;
+    }
+
+    @Override public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 0 && grab != null && !moved
+                && Math.hypot(ux(mx) - grab.x(), uy(my) - grab.y()) >= 4) {
+            moved = true;
+            shop = false;
+        }
+        return true;
+    }
+
+    @Override public boolean mouseReleased(double mx, double my, int button) {
+        if (button != 0 || grab == null) return true;
+        Grab held = grab;
+        int x = ux(mx), y = uy(my);
+        int to = slot(x, y);
+        grab = null;
+        if (!moved || !canEdit() || !held.piece().equals(game.slots()[held.slot()])) return true;
+        if (inSale(x, y)) {
+            send("sell", held.slot(), held.piece().form().ordinal() * 4 + held.piece().stars(), "");
+            sound(.9f);
+        } else if (to >= 0 && to != held.slot()) {
+            send("move", held.slot(), to, "");
+            sound(1.2f);
+        }
+        return true;
+    }
+
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (lobby != null && removeFriend != null) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) removeFriend = null;
+            return true;
+        }
+        if (canSearch()) {
+            if (key == GLFW.GLFW_KEY_F && hasControlDown()) {
+                search.setFocused(true);
+                search.setCursorToEnd();
+                search.setSelectionEnd(0);
+                return true;
+            }
+            if (search.isFocused()) {
+                if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER)
+                    search.setFocused(false);
+                else search.keyPressed(key, scanCode, modifiers);
+                return true;
+            }
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (exiting || help) exiting = help = false;
+            else if (drafting) drafting = false;
+            else if (shop) shop = false;
+            else if (grab != null) grab = null;
+            else close();
+            return true;
+        }
+        if (help || exiting) return true;
+        if (drafting && key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_3) {
+            int index = key - GLFW.GLFW_KEY_1;
+            if (index < game.offers().size()) pick(game.round(), game.offers().get(index));
+            return true;
+        }
+        if (canShop() && key == GLFW.GLFW_KEY_D) {
+            grab = null;
+            drafting = false;
+            shop = !shop;
+            return true;
+        }
+        if (game != null && game.phase() == Phase.PLAN && key == GLFW.GLFW_KEY_SPACE) {
+            ready();
+            return true;
+        }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+}

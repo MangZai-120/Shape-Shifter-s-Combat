@@ -1,0 +1,287 @@
+package net.jackcooper.tactics.server;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import net.jackcooper.tactics.Wire.Command;
+import net.jackcooper.tactics.game.Board;
+import net.jackcooper.tactics.game.Bond;
+import net.jackcooper.tactics.game.Card;
+import net.jackcooper.tactics.game.Form;
+import net.jackcooper.tactics.game.Piece;
+import net.minecraft.text.Text;
+
+final class Squad {
+    private static final List<List<Form>> POOLS = new ArrayList<>();
+    private static final Comparator<Piece> RESERVE_STRENGTH = Comparator.comparingInt(Piece::stars)
+            .thenComparingInt(piece -> piece.form().price);
+    static {
+        for (int price = 1; price <= 4; price++) {
+            int tier = price;
+            POOLS.add(Arrays.stream(Form.values()).filter(f -> f.price == tier).toList());
+        }
+    }
+
+    final String name;
+    final Random random;
+    final Piece[] slots = new Piece[Board.SLOTS];
+    final Form[] shop = new Form[5];
+    final List<Card> cards = new ArrayList<>(3);
+    List<Card> offers = List.of();
+    int life = Board.LIFE, coins = 12, level = 3, xp, rank, freeRolls;
+    boolean ready, bot, lock;
+    Text notice = Text.empty();
+
+    Squad(String name, boolean bot, Random random) {
+        this.name = name;
+        this.bot = bot;
+        this.random = random;
+        refresh();
+        // Keep a cheap front line and a back line in the opening shop, but never gift a piece.
+        shop[0] = random.nextBoolean() ? Form.AXOLOTL : Form.OCELOT;
+        shop[1] = random.nextBoolean() ? Form.FOX : Form.ALLAY;
+        shop[2] = random.nextBoolean() ? Form.WOLF : Form.SNOW;
+    }
+
+    void draft() {
+        List<Card> pool = new ArrayList<>(List.of(Card.values()));
+        pool.removeAll(cards);
+        Collections.shuffle(pool, random);
+        offers = List.copyOf(pool.subList(0, 3));
+    }
+
+    private void choose(Card card) {
+        if (!offers.contains(card) || cards.contains(card)) return;
+        cards.add(card);
+        offers = List.of();
+        if (card == Card.MINE) coins++;
+        if (card == Card.MARKET) freeRolls++;
+        notice = Text.translatable("shifter_tactics.match.picked", Text.translatable(card.translationKey));
+    }
+
+    private void autoCard() {
+        if (!offers.isEmpty()) choose(offers.get(0)); // Already shuffled by the server.
+    }
+
+    void finishPlanning() {
+        autoCard();
+        // Home cells run left to right, beginning at the owner's bottom-left corner.
+        int vacancies = level - deployed();
+        for (int cell = 0; cell < Board.HOME && vacancies > 0; cell++) {
+            if (slots[cell] != null) continue;
+            int pick = strongestReserve();
+            if (pick < 0) break;
+            slots[cell] = slots[pick];
+            slots[pick] = null;
+            vacancies--;
+        }
+    }
+
+    private int strongestReserve() {
+        int pick = -1;
+        for (int i = Board.HOME; i < slots.length; i++) {
+            if (slots[i] != null && (pick < 0 || RESERVE_STRENGTH.compare(slots[i], slots[pick]) > 0)) pick = i;
+        }
+        return pick;
+    }
+
+    private void refresh() {
+        for (int i = 0; i < shop.length; i++) {
+            int tier = Board.shopTier(level, random.nextInt(100));
+            List<Form> pool = POOLS.get(tier - 1);
+            shop[i] = pool.get(random.nextInt(pool.size()));
+        }
+    }
+
+    int deployed() {
+        int count = 0;
+        for (int i = 0; i < Board.HOME; i++) if (slots[i] != null) count++;
+        return count;
+    }
+
+    void nextTurn(int round, boolean win, boolean loss) {
+        int income = 7 + (round % 2 == 0 && cards.contains(Card.MINE) ? 1 : 0) + (win ? 1 : 0);
+        freeRolls = (loss ? 1 : 0) + (cards.contains(Card.MARKET) ? 1 : 0);
+        coins += income;
+        gainXp(2);
+        if (!lock) refresh();
+        ready = lock = false;
+        var earnings = Text.translatable("shifter_tactics.match.income", income);
+        if (win) earnings.append(Text.translatable("shifter_tactics.match.win_bonus"));
+        if (freeRolls > 0) earnings.append(Text.translatable("shifter_tactics.match.rerolls", freeRolls));
+        notice = earnings;
+    }
+
+    private void gainXp(int amount) {
+        xp += amount;
+        while (level < Board.MAX_LEVEL && xp >= Board.xpNeeded(level)) xp -= Board.xpNeeded(level++);
+        if (level == Board.MAX_LEVEL) xp = 0;
+    }
+
+    void act(Command c, int round) {
+        notice = Text.empty();
+        if (c.action().equals("ready")) {
+            if (!offers.isEmpty()) notice = Text.translatable("shifter_tactics.match.choose");
+            else if (deployed() == 0 && strongestReserve() < 0) notice = Text.translatable("shifter_tactics.match.recruit");
+            else ready = !ready;
+            return;
+        }
+        if (ready) { notice = Text.translatable("shifter_tactics.match.unready"); return; }
+        int a = c.a(), b = c.b();
+        switch (c.action()) {
+            case "card" -> {
+                if (a != round) return;
+                for (Card card : offers) {
+                    if (card.ordinal() == b) { choose(card); return; }
+                }
+            }
+            case "sell" -> {
+                if (!occupied(a) || b != slots[a].form().ordinal() * 4 + slots[a].stars()) return;
+                coins += slots[a].value();
+                slots[a] = null;
+            }
+            case "move" -> {
+                if (!occupied(a) || b < 0 || b >= slots.length || a == b) return;
+                if (a >= Board.HOME && b < Board.HOME && slots[b] == null && deployed() >= level) {
+                    notice = level == Board.MAX_LEVEL
+                            ? Text.translatable("shifter_tactics.match.cap", Board.MAX_LEVEL)
+                            : Text.translatable("shifter_tactics.match.full");
+                    return;
+                }
+                Piece old = slots[b];
+                slots[b] = slots[a];
+                slots[a] = old;
+            }
+            default -> trade(c);
+        }
+    }
+
+    // During combat only these commands may update the squad for the next round.
+    boolean trade(Command c) {
+        switch (c.action()) {
+            case "buy" -> {
+                int slot = c.a();
+                if (slot < 0 || slot >= shop.length || shop[slot] == null || shop[slot].ordinal() != c.b()) return false;
+                notice = Text.empty();
+                if (coins < shop[slot].price) notice = Text.translatable("shifter_tactics.match.gold");
+                else if (!buy(slot)) notice = Text.translatable("shifter_tactics.match.bench");
+            }
+            case "roll" -> {
+                notice = Text.empty();
+                roll();
+            }
+            case "level" -> {
+                if (level == Board.MAX_LEVEL) notice = Text.translatable("shifter_tactics.match.max");
+                else if (coins < 4) notice = Text.translatable("shifter_tactics.match.xp");
+                else { notice = Text.empty(); coins -= 4; gainXp(4); }
+            }
+            case "lock" -> {
+                notice = Text.empty();
+                lock = !lock;
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    private void roll() {
+        if (freeRolls > 0) freeRolls--;
+        else if (coins >= 2) coins -= 2;
+        else { notice = Text.translatable("shifter_tactics.match.reroll"); return; }
+        refresh();
+    }
+
+    private boolean occupied(int i) { return i >= 0 && i < slots.length && slots[i] != null; }
+
+    private boolean buy(int offer) {
+        Form form = shop[offer];
+        // Carry the purchased copy through possible chain merges before requiring a bench slot.
+        Piece piece = new Piece(form, 1);
+        int keep = -1;
+        while (piece.stars() < 3) {
+            int first = -1, second = -1;
+            for (int i = 0; i < slots.length; i++) {
+                if (!piece.equals(slots[i])) continue;
+                if (first == -1) first = i;
+                else { second = i; break; }
+            }
+            if (second == -1) break;
+            slots[first] = slots[second] = null;
+            keep = keep == -1 ? first : Math.min(keep, first);
+            piece = new Piece(form, piece.stars() + 1);
+        }
+        if (keep == -1) {
+            for (int i = Board.HOME; i < slots.length; i++) {
+                if (slots[i] == null) { keep = i; break; }
+            }
+        }
+        if (keep == -1) return false;
+        slots[keep] = piece;
+        shop[offer] = null;
+        coins -= form.price;
+        if (piece.stars() > 1) notice = Text.translatable("shifter_tactics.match.upgraded", Text.translatable(form.translationKey), piece.stars());
+        return true;
+    }
+
+    void planBot(int round) {
+        autoCard();
+        if (round > 1 && level < Board.MAX_LEVEL && coins >= 7) { coins -= 4; gainXp(4); }
+        int passes = freeRolls + 2;
+        for (int pass = 0; pass < passes; pass++) {
+            for (int n = 0; n < shop.length; n++) {
+                int best = -1, value = -1;
+                for (int i = 0; i < shop.length; i++) {
+                    Form f = shop[i];
+                    if (f == null || f.price > coins) continue;
+                    int score = f.price + random.nextInt(3);
+                    for (Piece p : slots) {
+                        if (p == null) continue;
+                        if (p.form() == f) score += 7;
+                        else if (p.form().clan == f.clan || p.form().role == f.role) score++;
+                    }
+                    if (score > value) { best = i; value = score; }
+                }
+                if (best == -1 || !buy(best)) break;
+            }
+            if (pass + 1 >= passes || coins == 0 || freeRolls == 0 && (coins < 6 || round == 1)) break;
+            roll();
+        }
+        List<Piece> pool = new ArrayList<>();
+        for (Piece piece : slots) if (piece != null) pool.add(piece);
+        Arrays.fill(slots, null);
+        int melee = 0, ranged = 0;
+        while (deployed() < level && !pool.isEmpty()) {
+            Map<Bond, Integer> bonds = Bond.count(slots);
+            Piece pick = pool.stream().max(Comparator.comparingInt(p -> botScore(p, bonds))).orElseThrow();
+            pool.remove(pick);
+            int slot = deploymentSlot(pick, pick.form().reach == Form.Reach.MELEE ? melee++ : ranged++);
+            slots[slot] = pick;
+        }
+        pool.sort(Comparator.comparingInt(Piece::value).reversed());
+        for (int i = 0; i < pool.size(); i++) {
+            if (i < 5) slots[Board.HOME + i] = pool.get(i);
+            else coins += pool.get(i).value();
+        }
+        ready = true;
+    }
+
+    private static final int[] FRONT = {15, 16, 14, 17, 11, 10};
+    private static final int[] BACK = {2, 1, 3, 0, 4, 6};
+
+    private static int deploymentSlot(Piece piece, int index) {
+        return (piece.form().reach == Form.Reach.MELEE ? FRONT : BACK)[index];
+    }
+
+    private int botScore(Piece p, Map<Bond, Integer> bonds) {
+        Form f = p.form();
+        int score = p.stars() * 15 + f.price * 3;
+        for (int i = 0; i < Board.HOME; i++) {
+            if (slots[i] != null && slots[i].form() == f) return score - 6;
+        }
+        return score + (bonds.getOrDefault(f.clan, 0) % 2 + bonds.getOrDefault(f.role, 0) % 2) * 4;
+    }
+}

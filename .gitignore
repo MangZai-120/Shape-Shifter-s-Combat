@@ -1,0 +1,49 @@
+# Gradle, Fabric Loom and local builds
+.gradle/
+build/
+bin/
+out/
+/.loom-cache/
+/*.jar
+/*.zip
+
+# Local Minecraft instances and diagnostic output
+/run/
+/runClient/
+/runServer/
+/logs/
+/crash-reports/
+*.log
+*.hprof
+*.jfr
+hs_err_pid*
+replay_pid*
+
+# Editors and local agent instructions
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.code-workspace
+.classpath
+.project
+.settings/
+.history/
+/.codex/
+/.agents/
+/AGENTS.md
+
+# Machine-specific settings and temporary files
+local.properties
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.swp
+*.bak
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
