@@ -72,7 +72,7 @@ final class TableScreen extends Screen {
     private boolean shop, help, exiting, moved, drafting;
     private Card hoveredCard;
     private Piece tooltip;
-    private int tooltipGoal;
+    private Unit tooltipUnit;
     private Bond hoveredBond;
     private float time;
 
@@ -198,7 +198,7 @@ final class TableScreen extends Screen {
         mouseY = uy(my);
         controls.clear();
         tooltip = null;
-        tooltipGoal = -1;
+        tooltipUnit = null;
         hoveredCard = null;
         hoveredBond = null;
         time = (Util.getMeasuringTimeMs() - origin) * .001f;
@@ -484,7 +484,7 @@ final class TableScreen extends Screen {
             for (Unit u : game.units()) {
                 if (u.cell() != hover || u.hp() <= 0) continue;
                 tooltip = u.piece();
-                tooltipGoal = u.goal();
+                tooltipUnit = u;
                 break;
             }
         }
@@ -712,7 +712,7 @@ final class TableScreen extends Screen {
                 CombatModels.preview(c, p.form(), x + 37, 544, 43, -27, time + i * .34f);
                 if (hot && grab == null) {
                     tooltip = p;
-                    tooltipGoal = -1;
+                    tooltipUnit = null;
                 }
                 for (int n = 0; n < p.stars(); n++) c.fill(x + 5 + n * 8, 497, x + 11 + n * 8, 503, 0xffffda5a);
                 c.fill(x + 2, 551, x + 73, 569, 0xff353535);
@@ -854,11 +854,13 @@ final class TableScreen extends Screen {
 
     private void drawTip(DrawContext c) {
         Form f = tooltip.form();
+        boolean showBind = game.phase() == Phase.FIGHT && tooltipUnit != null && tooltipUnit.bindLockTicks() > 0;
+        int height = showBind ? 190 : 166;
         int x = Math.max(10, Math.min(674, mouseX - 185));
-        int y = mouseY > 210 ? mouseY - 184 : mouseY + 29;
+        int y = mouseY > 210 ? mouseY - height - 18 : mouseY + 29;
         if (shop) y = 24;
-        c.fill(x, y, x + 396, y + 166, 0xfa100010);
-        c.drawBorder(x + 2, y + 2, 392, 162, 0xff5522aa);
+        c.fill(x, y, x + 396, y + height, 0xfa100010);
+        c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
         fit(c, I18n.translate("shape_shifters_combat.unit.name", I18n.translate(f.translationKey), tooltip.stars()),
                 x + 14, y + 13, 249, 1.85f, COST[f.price]);
         fit(c, f.summon() ? I18n.translate("shape_shifters_combat.unit.summon") : I18n.translate(f.clan.translationKey) + " / " + I18n.translate(f.role.translationKey),
@@ -866,7 +868,7 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(), I18n.translate(f.reach.translationKey), f.range),
                 x + 14, y + 38, 366, 1.6f, 0xffffff);
         String skill = I18n.translate(f.skill.translationKey);
-        int goal = tooltipGoal < 0 ? f.charge() : tooltipGoal;
+        int goal = tooltipUnit == null ? f.charge() : tooltipUnit.goal();
         if (goal > 0) skill = I18n.translate("shape_shifters_combat.unit.charge", skill, goal);
         wrapped(c, skill + "   " + I18n.translate(f.skill.descriptionKey), x + 14, y + 59, 366, 48, 1.43f, 0xffda65, false);
         if (f.summon()) {
@@ -874,6 +876,12 @@ final class TableScreen extends Screen {
         } else {
             bondEffect(c, f.clan, x + 14, y + 112);
             bondEffect(c, f.role, x + 14, y + 136);
+        }
+        if (showBind) {
+            boolean rooted = tooltipUnit.stun() > 0;
+            int ticks = rooted ? tooltipUnit.stun() * Board.STEP_TICKS : tooltipUnit.bindLockTicks();
+            String key = rooted ? "shape_shifters_combat.unit.rooted" : "shape_shifters_combat.unit.root_protection";
+            fit(c, I18n.translate(key, ticks / 20f), x + 14, y + 162, 366, 1.4f, 0x97e4ff);
         }
     }
 

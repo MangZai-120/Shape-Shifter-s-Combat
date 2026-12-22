@@ -268,16 +268,13 @@ final class Court {
                     ctx.fill(sx - 3, y + 3, sx + 2, y + 5, 0xffffce39);
                     ctx.fill(sx - 2, y + 1, sx + 1, y + 7, 0xffffe544);
                 }
-                if (u.bindLockTicks() > 0) {
-                    ctx.fill(x + 13, y - 6, x + 23, y - 1, u.stun() > 0 ? 0xff8dc3fe : 0xff544888);
-                }
                 if (u.markedTicks() > 0) {
                     ctx.fill(x - 4, y - 10, x + 4, y - 7, 0xffff5263);
                     ctx.fill(x - 2, y - 7, x + 2, y - 5, 0xffff985c);
                 }
                 if (SkillEffects.taunted(u, progress)) {
                     int remaining = Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS);
-                    int barY = u.bindLockTicks() > 0 || u.markedTicks() > 0 ? y + 12 : y - 4;
+                    int barY = u.markedTicks() > 0 ? y + 12 : y - 4;
                     ctx.fill(x - 23, barY, x + 23, barY + 4, 0xff142635);
                     ctx.fill(x - 22, barY + 1, x - 22 + remaining, barY + 3, 0xff49e1ff);
                     ctx.fill(x + 25, y - 4, x + 34, y + 10, 0xff19374a);
