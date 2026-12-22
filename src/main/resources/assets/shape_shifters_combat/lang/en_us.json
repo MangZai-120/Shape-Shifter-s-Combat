@@ -314,7 +314,7 @@
   "shape_shifters_combat.guide.shop": "D reopens the same shop in battle. New units and upgrades apply next round.",
   "shape_shifters_combat.guide.upgrade": "Three matching units of the same star level merge. Drop on Sell for a full refund.",
   "shape_shifters_combat.guide.range": "Melee reaches 1 hex, ranged 3, long range 4. A full blue bar triggers a skill.",
-  "shape_shifters_combat.guide.effects": "Cyan shield, red mark, blue root. Purple signals a recent root for combos.",
+  "shape_shifters_combat.guide.effects": "Blue HP segment = shield. Red mark = exposed. Blue tab = rooted. Purple = combo window.",
   "shape_shifters_combat.guide.bonds": "Deploy 2 or 4 different forms with a shared bond to buff them. Summons do not count.",
   "shape_shifters_combat.guide.income": "Earn 7 gold per round. A win adds 1 gold. A loss grants a free reroll next round.",
   "shape_shifters_combat.guide.perks": "Pick a perk on rounds 1, 4 and 8. Hover its icon for details. Perks last one match.",

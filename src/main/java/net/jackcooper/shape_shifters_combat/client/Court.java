@@ -91,8 +91,8 @@ final class Court {
     private static final class Fighter {
         float attack = -20, move = -20, damage = -20, stride;
         float yaw, targetYaw, previousTime;
-        float changed = -20;
-        int healthChange, beforeHp;
+        float changed = -20, shieldChanged = -20;
+        int healthChange, beforeHp, beforeShield;
         boolean skill;
 
         Fighter(Unit u, float time) {
@@ -109,6 +109,10 @@ final class Court {
             } else if (before.cell() != u.cell()) {
                 move = time;
                 face(before.cell(), u.cell());
+            }
+            if (before.shield() != u.shield()) {
+                beforeShield = before.shield();
+                shieldChanged = time + .205f;
             }
             if (before.hp() != u.hp()) {
                 beforeHp = before.hp();
@@ -197,18 +201,32 @@ final class Court {
         for (int n = 0; n < u.piece().stars(); n++, bar += 6) {
             ctx.fill(bar, top + 15, bar + 4, top + 19, 0xffffda5a);
         }
-        healthBar(ctx, u, u.hp(), bar + 1, x + 29, top + 15);
+        healthBar(ctx, u, u.hp(), u.shield(), bar + 1, x + 29, top + 15);
     }
 
-    private static void healthBar(DrawContext ctx, Unit unit, int hp, int left, int right, int top) {
+    private static void healthBar(DrawContext ctx, Unit unit, int hp, int shield, int left, int right, int top) {
         int width = right - left;
-        int end = left + Math.max(1, Math.round((float) width * hp / unit.max()));
+        // Keep the normal HP scale until the combined pool overflows, then fit both
+        // segments in the same slot. Reserve a pixel for even the last point of shield.
+        int capacity = Math.max(unit.max(), hp + shield);
+        int hpWidth = MathHelper.clamp(Math.round((float) width * hp / capacity), 1, shield > 0 ? width - 1 : width);
+        int end = left + hpWidth;
         ctx.fill(left, top, end, top + 4, TEAM[unit.enemy() ? 1 : 0]);
         ctx.fill(left, top, end, top + 1, 0x7cffffff);
-        // Use maximum HP (including bonuses) so healing or damage never shifts the scale.
+        int shieldEnd = end;
+        if (shield > 0) {
+            shieldEnd = Math.max(end + 1, left + Math.round((float) width * (hp + shield) / capacity));
+            int span = shieldEnd - end;
+            ctx.fill(end, top, shieldEnd, top + 4, 0xff31dcff);
+            if (span >= 2) ctx.fill(end, top, end + span / 2, top + 4, 0xff3782ff);
+            if (span >= 5) ctx.fill(end + span / 3, top, end + span * 2 / 3, top + 4, 0xff27adff);
+            ctx.fill(end, top, shieldEnd, top + 1, 0x90cfffff);
+        }
+        // Keep every 100-HP division visible without erasing a one-pixel shield.
         for (int mark = 100; mark < unit.max(); mark += 100) {
-            int x = left + MathHelper.clamp(Math.round((float) width * mark / unit.max()), 1, width - 2);
-            ctx.fill(x, top, x + 1, top + 4, 0xff000000);
+            int x = left + MathHelper.clamp(Math.round((float) width * mark / capacity), 1, width - 2);
+            int notch = x >= end && x < shieldEnd ? 2 : 0;
+            ctx.fill(x, top + notch, x + 1, top + 4, 0xff000000);
         }
     }
 
@@ -231,7 +249,8 @@ final class Court {
                 int x = (int) px;
                 int y = Math.max(58, (int) (py - step(u.cell()) * (u.piece().form().summon() ? .55f : .76f + .04f * u.piece().stars())));
                 ctx.fill(x - 24, y, x + 24, y + 8, 0xff1c1613);
-                healthBar(ctx, u, hp, x - 22, x + 22, y + 2);
+                int shield = time < f.shieldChanged ? f.beforeShield : u.shield();
+                healthBar(ctx, u, hp, shield, x - 22, x + 22, y + 2);
                 if (view.phase() == Phase.FIGHT && u.goal() > 0) {
                     ctx.fill(x - 24, y + 8, x + 24, y + 12, 0xff1c1613);
                     if (u.ringTicks() > 0) {
@@ -249,11 +268,6 @@ final class Court {
                     ctx.fill(sx - 3, y + 3, sx + 2, y + 5, 0xffffce39);
                     ctx.fill(sx - 2, y + 1, sx + 1, y + 7, 0xffffe544);
                 }
-                if (u.shield() > 0) {
-                    int shield = MathHelper.clamp(Math.round(44f * u.shield() / u.max()), 1, 44);
-                    ctx.fill(x - 23, y - 4, x - 21 + shield, y, 0xff113353);
-                    ctx.fill(x - 22, y - 3, x - 22 + shield, y - 1, 0xff92faff);
-                }
                 if (u.bindLockTicks() > 0) {
                     ctx.fill(x + 13, y - 6, x + 23, y - 1, u.stun() > 0 ? 0xff8dc3fe : 0xff544888);
                 }
@@ -263,7 +277,7 @@ final class Court {
                 }
                 if (SkillEffects.taunted(u, progress)) {
                     int remaining = Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS);
-                    int barY = u.shield() > 0 || u.bindLockTicks() > 0 || u.markedTicks() > 0 ? y + 12 : y - 4;
+                    int barY = u.bindLockTicks() > 0 || u.markedTicks() > 0 ? y + 12 : y - 4;
                     ctx.fill(x - 23, barY, x + 23, barY + 4, 0xff142635);
                     ctx.fill(x - 22, barY + 1, x - 22 + remaining, barY + 3, 0xff49e1ff);
                     ctx.fill(x + 25, y - 4, x + 34, y + 10, 0xff19374a);
