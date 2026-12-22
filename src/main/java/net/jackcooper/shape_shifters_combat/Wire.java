@@ -36,10 +36,10 @@ public final class Wire {
     public record Directory(int tab, String search, int page, int pages, int friends, int requests, List<Guest> guests) {}
     public record Lobby(String host, List<String> members, Directory directory, int seconds, boolean master, Text notice) {}
     public record Seat(String name, boolean bot, int hp, int level, int rank, boolean ready) {}
-    // trajectory lists the enemy hexes pierced by Foxfire, in flight order including the final target.
+    // Cast cells are captured at resolution time and mirrored for the other player.
     public record Unit(int id, boolean enemy, Piece piece, int cell, int hp, int max, int aim, boolean skill, int stun,
                        int ringTicks, int burnTicks, boolean healing, int charge, int goal, List<Integer> trajectory,
-                       int recovered, int tauntTicks, int taunterId) {}
+                       int recovered, int tauntTicks, int taunterId, int shield, int markedTicks, int bindLockTicks) {}
     public enum Phase { PLAN, FIGHT, RESULT, END }
     public record View(Phase phase, int round, int seconds, int me, int opponent, boolean echo, int coins,
                        int xp, boolean lock, Form[] shop, Piece[] slots, List<Seat> seats, List<Unit> units, Text notice,

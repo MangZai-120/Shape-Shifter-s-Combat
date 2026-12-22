@@ -67,7 +67,7 @@ final class SkillEffects {
         recoveries.removeIf(heal -> time - heal.start() > .63f);
         for (Unit u : units) {
             soulFire |= u.ringTicks() > 0 || u.burnTicks() > 0;
-            status |= u.stun() > 0 || u.tauntTicks() > 0 || u.id() >= last.size() || u.healing();
+            status |= u.shield() > 0 || u.markedTicks() > 0 || u.stun() > 0 || u.tauntTicks() > 0 || u.id() >= last.size() || u.healing();
             if (u.recovered() > 0 && u.hp() > 0) recoveries.add(new Recovery(u.id(), u.recovered(), time + CONTACT));
             if (u.aim() < 0 || u.healing()) continue;
             Form form = u.piece().form();
@@ -103,8 +103,26 @@ final class SkillEffects {
             Unit previous = u.id() < last.size() ? last.get(u.id()) : u;
             Form form = u.piece().form();
             int from = form == Form.SPIRIT && u.skill() ? u.cell() : previous.cell();
-            float x = MathHelper.lerp(progress, Board.x(from), Board.x(u.cell()));
-            float z = MathHelper.lerp(progress, Garden.z(from), Garden.z(u.cell()));
+            float travel = Court.travel(u, progress);
+            float x = MathHelper.lerp(travel, Board.x(from), Board.x(u.cell()));
+            float z = MathHelper.lerp(travel, Garden.z(from), Garden.z(u.cell()));
+            if (u.hp() > 0 && u.shield() > 0) {
+                for (int i = 0; i < 6; i++) {
+                    float angle = TURN * i / 6 + time;
+                    sprite(entry, light, x + .63f * MathHelper.cos(angle), .55f + .18f * MathHelper.sin(angle * 2),
+                            z + .63f * MathHelper.sin(angle), .14f, 0xb285f9ff);
+                }
+                if (previous.shield() < u.shield() && progress < 1)
+                    circle(entry, light, x, .07f, z, .28f + .58f * progress, .07f, fade(0x7ffaff, progress));
+            }
+            if (u.hp() > 0 && u.markedTicks() > elapsedTicks) {
+                float radius = .59f + .07f * MathHelper.sin(time * 12);
+                for (int i = 0; i < 4; i++) {
+                    float angle = i * TURN / 4;
+                    sprite(entry, light, x + radius * MathHelper.cos(angle), .14f,
+                            z + radius * MathHelper.sin(angle), .17f, 0xddff5754);
+                }
+            }
             if (u.hp() > 0 && u.stun() > 0 && (previous.stun() > 0 || progress * STEP >= CONTACT)) {
                 bind(entry, light, x, z, time);
             }
@@ -238,8 +256,8 @@ final class SkillEffects {
                 float waveZ = MathHelper.lerp(windup, z, Garden.z(aim));
                 circle(m, out, waveX, .14f, waveZ, .45f + windup * .55f, .12f, color);
             }
-            case FLARE, FIREBALL -> {
-                int tint = form == Form.FROST ? 0x8eeaff : 0xff993f;
+            case FLARE, FIREBALL, PRESSURE -> {
+                int tint = form == Form.ABYSS ? 0x368fff : 0xff993f;
                 int color = fade(tint, windup < 1 ? .60f - windup * .52f : (p * STEP - CONTACT) / (STEP - CONTACT));
                 byte[] edges = AREA_EDGES[aim];
                 rim(m, out, aim, edges[aim], 1, color);
@@ -248,6 +266,12 @@ final class SkillEffects {
                     if (cell != aim) rim(m, out, cell, 63, .44f, fade(0x7ffaff, windup));
                 }
                 if (windup < 1) rim(m, out, aim, 63, .84f - windup * .48f, color);
+                if (form == Form.ABYSS) {
+                    circle(m, out, Board.x(aim), .12f, Garden.z(aim), 2.4f - windup * 2, .10f, color);
+                    for (int cell : u.trajectory()) {
+                        sprite(m, out, Board.x(cell), .22f + 1.72f * (1 - windup), Garden.z(cell), .4f, color);
+                    }
+                }
             }
             case BLINK -> {
                 float ox = Board.x(previous.cell()), oz = Garden.z(previous.cell());
@@ -262,39 +286,107 @@ final class SkillEffects {
                 burst(m, out, x, .34f, z, p, .72f, 0xf1b0ff);
                 if (windup < 1) rim(m, out, aim, 63, .94f - .36f * windup, 0xe5d693ff);
             }
-            case DRAIN -> {
-                if (windup < 1) rim(m, out, aim, 63, .94f - .36f * windup, 0xe5ff557e);
-                if (u.recovered() <= 0 || u.hp() <= 0) break;
-                for (int i = 0; i < 4; i++) {
-                    float t = (p - .59f - .035f * i) / .30f;
-                    if (t < 0 || t > 1) continue;
-                    sprite(m, out, MathHelper.lerp(t, Board.x(aim), x), .6f + .54f * MathHelper.sin(t * MathHelper.PI),
-                            MathHelper.lerp(t, Garden.z(aim), z), .21f - .04f * i, i == 0 ? 0xffff99af : 0xffbc274a);
+            case SONAR -> {
+                for (int i = 0; i < 3; i++) {
+                    float age = p * 1.5f - i * .24f;
+                    if (age > 0 && age < 1)
+                        circle(m, out, x, .3f + .17f * i, z, .26f + age * 2.3f, .085f, fade(0xff5572, age));
+                }
+                rim(m, out, aim, 63, .75f - windup * .38f, fade(0xff445a, p));
+            }
+            case SILK, SNOWBALL, MOONWEB -> {
+                int hue = form == Form.WEAVER ? 0xd181ff : form == Form.SNOW ? 0x8beaff : 0xffefd3;
+                rim(m, out, aim, 63, .94f - windup * .36f, fade(hue, p));
+                if (form == Form.SPIDER) thread(m, out, u.cell(), aim, p, hue);
+                for (int cell : u.trajectory()) {
+                    thread(m, out, aim, cell, p, hue);
+                    rim(m, out, cell, 63, .39f + windup * .34f, fade(hue, p));
                 }
             }
-            case BIND, CLAW -> {
-                if (windup < 1) rim(m, out, aim, 63, .94f - .36f * windup,
-                        form.skill == Form.Skill.BIND ? 0xdb85e4ff : 0xe5ffc14a);
+            case POUNCE, LEAP -> {
+                int tint = form == Form.JUMPER ? 0xdab4ff : 0xffbb55;
+                if (windup < 1) rim(m, out, aim, 63, 1.12f - windup * .7f, fade(tint, .12f));
+                if (form == Form.JUMPER) {
+                    if (previous.cell() != u.cell()) thread(m, out, previous.cell(), u.cell(), p, tint);
+                    if (windup >= 1) burst(m, out, x, .05f, z, (p - .68f) / .32f, .84f, tint);
+                }
             }
-            case GUARD, MEND, HEAL -> {
-                // Guard restores HP, it does not grant a persistent shield. Only mark the
-                // cast here. The actual recipients and strength come from recovered().
-                int cell = u.healing() ? aim : u.cell();
-                int rgb = form == Form.BOUGH ? 0xbdf468 : 0x6affe0;
-                if (windup < 1) rim(m, out, cell, 63, .94f - .28f * windup, fade(rgb, .18f));
-                if (form.skill == Form.Skill.GUARD) {
-                    for (int i = 0; i < 6; i++) {
-                        float a = TURN * i / 6 + p;
-                        sprite(m, out, x + .78f * MathHelper.cos(a), .12f + .84f * p, z + .78f * MathHelper.sin(a),
-                                .23f, fade(rgb, p * p));
+            case BUBBLE, MEND -> {
+                int focus = u.healing() ? aim : u.cell();
+                if (windup < 1) rim(m, out, focus, 63, .96f - windup * .36f, 0xcd6affe0);
+                if (form == Form.AXOLOTL) {
+                    circle(m, out, x, .12f + .92f * p, z, .75f, .08f, fade(0x75edff, p));
+                    for (int cell : u.trajectory()) thread(m, out, u.cell(), cell, p, 0x83eeff);
+                }
+            }
+            case ROOTS -> {
+                circle(m, out, x, .08f, z, .3f + 1.74f * windup, .08f, fade(0x8ee444, p));
+                for (int cell : u.trajectory()) {
+                    thread(m, out, u.cell(), cell, p, 0x9fe55e);
+                    for (int i = 0; i < 3; i++) {
+                        float a = i * TURN / 3;
+                        sprite(m, out, Board.x(cell) + .42f * MathHelper.cos(a), .16f + .56f * windup,
+                                Garden.z(cell) + .42f * MathHelper.sin(a), .26f, fade(0x7ebb38, p * p));
                     }
                 }
             }
-            case PACK, CALL_VEX -> {
-                int hue = form == Form.WOLF ? 0xffd582 : 0x96a4ff;
-                rim(m, out, u.cell(), 63, .55f + p * .43f, fade(hue, p));
+            case TRANSFUSE, NIGHTMARE, ECLIPSE -> {
+                int tint = form == Form.DREAM ? 0xbf79ff : form == Form.NOVA ? 0xffdf90 : 0xff557e;
+                if (windup < 1) rim(m, out, aim, 63, .92f - .32f * windup, fade(tint, .12f));
+                thread(m, out, aim, u.cell(), p, tint);
+                if (form == Form.NOVA)
+                    circle(m, out, x, .15f, z, 1.25f - .94f * p, .13f, fade(tint, p));
+                for (int cell : u.trajectory()) thread(m, out, u.cell(), cell, p, 0xff98c1);
             }
-            case RING, BASIC -> { }
+            case RIPPLE, CHIME -> {
+                int from = u.cell();
+                int hue = form == Form.CRYSTAL ? 0xe9baff : 0x60ffe1;
+                for (int cell : u.trajectory()) {
+                    if (from != cell) thread(m, out, from, cell, p, hue);
+                    circle(m, out, Board.x(cell), .09f, Garden.z(cell), .22f + .65f * p, .065f, fade(hue, p));
+                    if (form == Form.ALING) from = cell;
+                    else burst(m, out, Board.x(cell), .74f, Garden.z(cell), p, .64f, hue);
+                }
+            }
+            case ICICLES -> {
+                int last = u.trajectory().isEmpty() ? aim : u.trajectory().get(u.trajectory().size() - 1);
+                thread(m, out, u.cell(), last, p, 0x80dbff);
+                for (int cell : u.trajectory()) {
+                    rim(m, out, cell, 63, .53f, fade(0xa1dcff, p));
+                    for (int i = 0; i < 4; i++)
+                        sprite(m, out, Board.x(cell), .15f + i * .32f * windup, Garden.z(cell),
+                                .39f - .07f * i, fade(0xc5f8ff, p * p));
+                }
+            }
+            case SANDSTORM -> {
+                if (windup < 1) {
+                    for (int cell = 0; cell < Board.SIZE; cell++) {
+                        if (Board.inFan(u.cell(), aim, cell))
+                            rim(m, out, cell, 63, .75f + .18f * windup, fade(0xffba30, .38f + .54f * windup));
+                    }
+                }
+                for (int cell : u.trajectory()) {
+                    thread(m, out, u.cell(), cell, p, 0xffbf4d);
+                    burst(m, out, Board.x(cell), .3f, Garden.z(cell), p, .81f, 0xffd875);
+                }
+            }
+            case PACK, CALL_VEX -> {
+                int center = form == Form.WOLF ? u.cell() : aim;
+                int hue = form == Form.WOLF ? 0xffd582 : 0x96a4ff;
+                rim(m, out, center, 63, .55f + p * .43f, fade(hue, p));
+                if (form == Form.WOLF) thread(m, out, u.cell(), aim, p, 0xff8a55);
+            }
+            case RING, PACK_BITE, VEX_STRIKE -> { }
+        }
+    }
+
+    private static void thread(MatrixStack.Entry m, VertexConsumer out, int from, int to, float p, int rgb) {
+        for (int i = 0; i < 9; i++) {
+            float t = (i + p) / 9;
+            float x = MathHelper.lerp(t, Board.x(from), Board.x(to));
+            float z = MathHelper.lerp(t, Garden.z(from), Garden.z(to));
+            float y = .47f + .35f * MathHelper.sin(t * MathHelper.PI);
+            sprite(m, out, x, y, z, .085f + .12f * (1 - Math.abs(t - p)), fade(rgb, p * p));
         }
     }
 
@@ -418,7 +510,7 @@ final class SkillEffects {
             burst(m, out, x, .48f, z, age, .82f, hit.form().clan.color);
         }
         if (hit.skill() && hit.form().skill == Form.Skill.FLARE) {
-            int color = hit.form() == Form.FROST ? 0x83dfff : 0xffca61;
+            int color = 0xffca61;
             for (int cell : Board.NEIGHBORS[hit.cell()]) {
                 float px = MathHelper.lerp(age, x, Board.x(cell));
                 float pz = MathHelper.lerp(age, z, Garden.z(cell));
@@ -448,7 +540,7 @@ final class SkillEffects {
                 float angle = hit.cell() % 2 == 0 ? .42f : -.42f;
                 rotated(m, slash, x, .73f, z + .25f, hit.skill() ? 1.42f : .98f,
                         angle, hit.skill() ? 0xeaffd688 : 0x93ffffff);
-                if (hit.skill() && hit.form().skill == Form.Skill.CLAW) {
+                if (hit.skill() && (hit.form() == Form.OCELOT || hit.form() == Form.JUMPER)) {
                     rotated(m, slash, x - .12f, .56f, z + .25f, 1.19f, angle, 0xd2ffa752);
                     rotated(m, slash, x + .12f, .90f, z + .25f, 1.19f, angle, 0xd2fff2bf);
                 }

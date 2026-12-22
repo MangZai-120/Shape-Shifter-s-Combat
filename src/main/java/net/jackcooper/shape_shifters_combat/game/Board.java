@@ -60,6 +60,13 @@ public final class Board {
         return (x(a) - x(origin)) * (x(b) - x(origin)) + 3 * (row(a) - row(origin)) * (row(b) - row(origin));
     }
 
+    /** Two rows of hexes inside a 120-degree cone facing an adjacent melee target. */
+    public static boolean inFan(int origin, int target, int cell) {
+        if (distance(origin, cell) > 2) return false;
+        int facing = dot(origin, target, cell);
+        return facing > 0 && facing * facing >= dot(origin, cell, cell);
+    }
+
     public static int[] line(int from, int target, int length) {
         int[] path = new int[length];
         int previous = from;

@@ -41,7 +41,7 @@ final class Battle {
             if (p == null) continue;
             Fighter f = new Fighter(units.size(), false, p, cell, counts, team.cards);
             units.add(new Unit(f.id, false, p, cell, f.hp, f.max, -1, false, 0,
-                    0, 0, false, f.hits, f.goal, List.of(), 0, 0, -1));
+                    0, 0, false, f.hits, f.goal, List.of(), 0, 0, -1, 0, 0, 0));
         }
         return units;
     }
@@ -63,14 +63,18 @@ final class Battle {
         final Form form;
         final boolean far;
         final List<Card> cards;
-        int cell, hp, wait, hits, stun, nextBind, recovered;
+        int cell, hp, wait, hits, boundUntil, nextBind, recovered;
+        int shield, shieldEnd, markedUntil;
+        boolean eclipseUsed, firstStrike = true;
         int headingX, headingRow;
         int ringStart, ringEnd, nextPulse;
         int burningUntil, nextBurn;
         Fighter igniter;
         Fighter taunter;
         int tauntEnd;
-        List<Integer> fireballHits = List.of();
+        Fighter quarry;
+        List<Integer> castCells;
+        int summonCenter;
         int pending;
         boolean summoned, healing;
         final int goal;
@@ -103,6 +107,10 @@ final class Battle {
             headingX = Board.x(to) - Board.x(from);
             headingRow = Board.row(to) - Board.row(from);
         }
+        void trace(int cell) {
+            if (castCells == null) castCells = new ArrayList<>(3);
+            castCells.add(cell);
+        }
         void heal(int amount) {
             if (hp <= 0) return;
             // Damage and healing can cancel each other in a single snapshot.
@@ -117,7 +125,7 @@ final class Battle {
             f.aim = -1;
             f.recovered = 0;
             f.skill = f.healing = false;
-            f.fireballHits = List.of();
+            f.castCells = null;
         }
         if (done()) return;
         steps++;
@@ -126,6 +134,7 @@ final class Battle {
             tick++;
             for (Fighter f : fighters) {
                 if (f.hp <= 0) continue;
+                if (f.shield > 0 && tick >= f.shieldEnd) f.shield = 0;
                 if (tick < f.ringEnd && tick == f.nextPulse) pulse(f);
                 if (tick <= f.burningUntil && tick == f.nextBurn && f.igniter != null) {
                     damage(f.igniter, f, Math.max(1, f.igniter.power / 5));
@@ -139,13 +148,16 @@ final class Battle {
         for (Fighter f : order) {
             if (f.hp == 0) continue;
             if (f.pending > 0) callPair(f);
-            if (f.stun > 0) { f.stun--; continue; }
+            if (tick < f.boundUntil) continue;
             if (f.wait > 0) { f.wait--; continue; }
             Fighter forced = f.forcedTarget(tick);
-            boolean foxfire = f.form == Form.RED && f.hits + 1 >= f.goal;
+            if (forced == null && f.form == Form.WOLF_PUP && f.quarry != null && f.quarry.hp > 0) forced = f.quarry;
+            boolean charged = f.goal > 0 && !f.summoned && f.hits + 1 >= f.goal;
+            boolean foxfire = f.form == Form.RED && charged;
             Fighter target = forced != null ? forced : selectEnemy(f, f.cell, foxfire);
             if (target == null) break;
-            if (f.form == Form.SPIRIT && f.hits + 1 >= f.goal && blink(f, forced)) continue;
+            if (charged && f.form == Form.SPIRIT && blink(f, forced)) continue;
+            if (charged && f.form == Form.JUMPER && forced == null && leap(f)) continue;
             if (forced == null && f.form == Form.ALLAY && healAlly(f)) continue;
             if (foxfire || Board.distance(f.cell, target.cell) <= f.form.range) attack(f, target);
             else advance(f, forced);
@@ -190,20 +202,44 @@ final class Battle {
     }
 
     private Fighter weakest(Fighter f) {
-        Fighter low = f;
-        for (Fighter other : fighters) {
-            if (other.far == f.far && other.hp > 0 && other.hp * low.max < low.hp * other.max) low = other;
-        }
-        return low;
+        return lowestAlly(f, Board.SIZE, null, false);
+    }
+
+    // Shields last three seconds. Reapplying takes the stronger value, never their sum.
+    private void shield(Fighter target, int amount) {
+        if (target.hp <= 0 || amount <= 0) return;
+        target.shield = Math.max(target.shield, amount);
+        target.shieldEnd = tick + 60;
+    }
+
+    private void mark(Fighter target, int duration) {
+        if (target.hp > 0) target.markedUntil = Math.max(target.markedUntil, tick + duration);
+    }
+
+    // The three-second immunity window also lets allies follow up once the root ends.
+    private void bind(Fighter target, int duration) {
+        if (target.hp <= 0 || tick < target.nextBind) return;
+        int reduction = target.cards.contains(Card.ROOT) ? 20 : 0;
+        if (duration <= reduction) return;
+        target.boundUntil = tick + duration - reduction;
+        target.nextBind = tick + 60;
     }
 
     private int damage(Fighter from, Fighter target, int amount) {
         if (target.hp <= 0) return 0;
         int percent = 100;
+        if (tick < target.markedUntil) percent += 20;
         if (target.form.summon() && from.cards.contains(Card.BANISH)) percent += 50;
         if (target.hp * 2 < target.max && from.cards.contains(Card.FINISH)) percent += 18;
-        int dealt = Math.min(target.hp, amount * percent * (100 - 15 * target.bonus(Bond.WARD)) / 10000);
+        int incoming = amount * percent * (100 - 15 * target.bonus(Bond.WARD)) / 10000;
+        int absorbed = Math.min(target.shield, incoming);
+        target.shield -= absorbed;
+        int dealt = Math.min(target.hp, incoming - absorbed);
         target.hp -= dealt;
+        if (target.form == Form.NOVA && !target.eclipseUsed && target.hp > 0 && target.hp * 2 <= target.max) {
+            target.eclipseUsed = true;
+            shield(target, target.max * 16 / 100);
+        }
         if (target.hp == 0) {
             grid[target.cell] = null;
             if (from.hp > 0 && from.ringEnd > tick) {
@@ -246,17 +282,47 @@ final class Battle {
     }
 
     private boolean healAlly(Fighter f) {
-        Fighter ally = null;
-        for (Fighter other : fighters) {
-            if (other == f || other.far != f.far || other.hp <= 0 || other.hp == other.max
-                    || Board.distance(f.cell, other.cell) > f.form.range) continue;
-            if (ally == null || other.hp * ally.max < ally.hp * other.max) ally = other;
-        }
-        if (ally == null) return false;
+        Fighter ally = lowestAlly(f, f.form.range, f, false);
+        if (ally == null || ally.hp == ally.max) return false;
         beginAction(f, ally.cell, true);
         f.healing = true;
-        ally.heal(f.power * (f.skill ? 260 : 100) / 100);
+        if (f.skill) mend(f, ally);
+        else ally.heal(f.power * 120 / 100);
         if (f.bonus(Bond.SONG) > 0) weakest(f).heal(f.power * 40 * f.roleTier / 100);
+        return true;
+    }
+
+    private void mend(Fighter caster, Fighter ally) {
+        int amount = caster.power * 260 / 100;
+        int overflow = amount - (ally.max - ally.hp);
+        ally.heal(amount);
+        shield(ally, Math.min(overflow, ally.max * 12 / 100));
+    }
+
+    // Prefer a jump beside a ranged enemy without displacing a unit. If no landing
+    // is available, the regular melee attack and pathfinding still apply.
+    private boolean leap(Fighter jumper) {
+        Fighter prey = null;
+        int landing = -1;
+        for (Fighter enemy : fighters) {
+            if (enemy.far == jumper.far || enemy.hp == 0 || enemy.form.range == 1
+                    || Board.distance(jumper.cell, enemy.cell) > 3) continue;
+            if (prey != null && enemy.hp * prey.max >= prey.hp * enemy.max) continue;
+            int best = -1;
+            for (int cell : Board.NEIGHBORS[enemy.cell]) {
+                if (grid[cell] != null && grid[cell] != jumper) continue;
+                if (best < 0 || Board.distance(jumper.cell, cell) < Board.distance(jumper.cell, best)) best = cell;
+            }
+            if (best >= 0) {
+                landing = best;
+                prey = enemy;
+            }
+        }
+        if (prey == null) return false;
+        grid[jumper.cell] = null;
+        jumper.cell = landing;
+        grid[landing] = jumper;
+        attack(jumper, prey);
         return true;
     }
 
@@ -293,19 +359,21 @@ final class Battle {
     // of putting two actors on one hex. Stable append-only ids keep both clients aligned.
     private void callPair(Fighter owner) {
         Form form = owner.form == Form.WOLF ? Form.WOLF_PUP : Form.VEX;
+        int center = form == Form.WOLF_PUP ? owner.cell : owner.summonCenter;
         while (owner.pending > 0) {
             int best = -1, cost = Integer.MAX_VALUE;
             for (int i = 0; i < grid.length; i++) {
                 if (grid[i] != null) continue;
-                int d = Board.distance(owner.cell, i);
+                int d = Board.distance(center, i);
                 if (d > 2) continue;
-                int score = d * 16 + (owner.aim < 0 ? 0 : Board.distance(owner.aim, i));
+                int score = d * 16 + Board.distance(owner.quarry.cell, i);
                 if (score < cost) { best = i; cost = score; }
             }
             if (best < 0) return;
             Fighter summon = new Fighter(fighters.size(), owner.far, new Piece(form, owner.piece.stars()),
                     best, Map.of(), List.of());
             fighters.add(summon);
+            if (form == Form.WOLF_PUP) summon.quarry = owner.quarry;
             grid[best] = summon;
             owner.pending--;
         }
@@ -327,7 +395,7 @@ final class Battle {
                 impact[next] = Math.max(impact[next], splash);
             }
         }
-        f.fireballHits = hits;
+        f.castCells = hits;
         for (Fighter foe : fighters) {
             if (foe.far == f.far || foe.hp <= 0) continue;
             int damage = impact[foe.cell];
@@ -341,6 +409,11 @@ final class Battle {
         // If every hex around the weakest enemy is blocked, keep the charge and swing here.
         beginAction(f, t.cell, f.form != Form.SPIRIT);
         int power = f.power;
+        if (f.form.summon()) {
+            damage(f, t, f.form == Form.VEX && f.firstStrike ? power * 3 / 2 : power);
+            f.firstStrike = false;
+            return;
+        }
         if (f.skill && f.form == Form.SP_FOX) {
             f.ringStart = tick;
             f.ringEnd = tick + 60;
@@ -351,50 +424,216 @@ final class Battle {
             return;
         }
         // The wave replaces this swing. Its central hit must not receive a second basic attack.
-        int total = damage(f, t, f.skill && f.form.skill == Form.Skill.TAUNT ? power * 290 / 100 : power);
+        int hitPower = f.skill && f.form.skill == Form.Skill.TAUNT ? power * 110 / 100 : power;
+        int total = damage(f, t, hitPower);
         if (f.form == Form.RED) ignite(f, t, 40);
         f.heal(f.max * 4 * f.bonus(Bond.TIDE) / 100 + total * 22 * f.bonus(Bond.DUSK) / 100);
         if (f.bonus(Bond.SONG) > 0) weakest(f).heal(power * 40 * f.roleTier / 100);
         if (!f.skill) return;
+        castSkill(f, t, hitPower);
+        damage(f, t, power * 80 * f.bonus(Bond.DAWN) / 100);
+    }
+
+    private void castSkill(Fighter f, Fighter t, int hitPower) {
+        int power = f.power;
         switch (f.form.skill) {
-            case GUARD -> f.heal(f.max * 24 / 100);
+            case BUBBLE -> {
+                shield(f, f.max * 18 / 100);
+                Fighter ally = lowestAlly(f, 1, f, false);
+                if (ally != null) {
+                    shield(ally, f.max / 10);
+                    f.trace(ally.cell);
+                }
+            }
             case TAUNT -> {
                 for (Fighter enemy : fighters) {
                     if (enemy.hp <= 0 || enemy.far == f.far || Board.distance(t.cell, enemy.cell) > 1) continue;
-                    if (enemy != t) damage(f, enemy, power * 290 / 100);
+                    if (enemy != t) damage(f, enemy, hitPower);
                     if (enemy.hp > 0) {
                         enemy.taunter = f;
                         enemy.tauntEnd = tick + Board.TAUNT_TICKS;
                     }
                 }
             }
-            case CLAW -> damage(f, t, power * 2);
-            case DRAIN -> f.heal(damage(f, t, power));
+            case POUNCE -> damage(f, t, power * (isolated(t) ? 230 : 130) / 100);
+            case SONAR -> {
+                damage(f, t, power * 90 / 100);
+                mark(t, 60);
+            }
             case FLARE -> {
                 for (Fighter other : fighters) {
-                    if (other.far != f.far && Board.distance(other.cell, t.cell) <= 1) {
-                        damage(f, other, power * (other == t ? 105 : 55) / 100);
-                    }
+                    if (other.far == f.far || other.hp <= 0 || Board.distance(t.cell, other.cell) > 1) continue;
+                    damage(f, other, power * (other == t ? 80 : 35) / 100);
+                    ignite(f, other, 40);
+                    if (other != t) f.trace(other.cell);
                 }
             }
-            case HEAL -> weakest(f).heal(power * 26 / 10);
-            case MEND -> f.heal(power * 26 / 10);
-            case BIND -> {
-                damage(f, t, power * 3 / 4);
-                if (t.hp > 0 && tick >= t.nextBind) {
-                    t.stun = t.cards.contains(Card.ROOT) ? 1 : 3;
-                    t.nextBind = tick + 6 * TICKS;
+            case MEND -> mend(f, f);
+            case SILK -> {
+                damage(f, t, power * 75 / 100);
+                bind(t, 30);
+                t.hits = Math.max(0, t.hits - 1);
+            }
+            case SNOWBALL -> {
+                damage(f, t, power * 60 / 100);
+                bind(t, 20);
+                Fighter bounce = linkedEnemy(t, 1, null);
+                if (bounce != null) {
+                    damage(f, bounce, power * 45 / 100);
+                    bind(bounce, 20);
+                    f.trace(bounce.cell);
                 }
             }
-            case RING -> pulse(f);
+            case ROOTS -> {
+                int caught = 0;
+                for (int cell : Board.NEIGHBORS[f.cell]) {
+                    Fighter enemy = grid[cell];
+                    if (enemy == null || enemy.far == f.far) continue;
+                    damage(f, enemy, power * 65 / 100);
+                    bind(enemy, 20);
+                    f.trace(cell);
+                    caught++;
+                }
+                f.heal(f.max * (8 + 6 * Math.min(3, caught)) / 100);
+            }
+            case TRANSFUSE -> {
+                int drained = damage(f, t, power * 120 / 100);
+                f.heal(drained);
+                Fighter ally = lowestAlly(f, Board.SIZE, f, false);
+                if (ally != null && drained > 0) {
+                    ally.heal(drained * 7 / 10);
+                    f.trace(ally.cell);
+                }
+            }
+            case RIPPLE -> {
+                Fighter first = weakest(f);
+                first.boundUntil = first.burningUntil = 0;
+                first.igniter = null;
+                first.heal(power * 215 / 100);
+                f.trace(first.cell);
+                Fighter second = lowestAlly(first, 2, first, false);
+                if (second != null) {
+                    second.heal(power * 130 / 100);
+                    f.trace(second.cell);
+                }
+            }
+            case LEAP -> damage(f, t, power * (tick < t.nextBind ? 200 : 120) / 100);
+            case MOONWEB -> {
+                boolean spread = tick < t.nextBind;
+                damage(f, t, power * 80 / 100);
+                bind(t, 30);
+                Fighter link = null;
+                for (int i = 0; i < 2; i++) {
+                    link = linkedEnemy(t, 2, link);
+                    if (link == null) break;
+                    damage(f, link, power * 65 / 100);
+                    if (spread) bind(link, 20);
+                    f.trace(link.cell);
+                }
+            }
+            case ECLIPSE -> {
+                int bonus = power * 80 / 100 + (f.max - f.hp) * 15 / 100;
+                f.heal(damage(f, t, bonus));
+            }
+            case ICICLES -> {
+                for (int cell : Board.line(f.cell, t.cell, f.form.range)) {
+                    Fighter enemy = grid[cell];
+                    if (enemy == null || enemy.far == f.far) continue;
+                    damage(f, enemy, power * (tick < enemy.nextBind ? 180 : 105) / 100);
+                    f.trace(cell);
+                }
+            }
+            case CHIME -> {
+                Fighter first = lowestAlly(f, Board.SIZE, null, true);
+                if (first == null) {
+                    f.heal(power * 160 / 100);
+                    f.trace(f.cell);
+                } else {
+                    resonate(f, first);
+                    Fighter second = lowestAlly(f, Board.SIZE, first, true);
+                    if (second != null) resonate(f, second);
+                }
+            }
+            case PRESSURE -> {
+                for (Fighter enemy : fighters) {
+                    if (enemy.far == f.far || enemy.hp <= 0 || Board.distance(t.cell, enemy.cell) > 1) continue;
+                    int crush = power * 80 / 100 + enemy.max * 8 / 100;
+                    damage(f, enemy, Math.min(power * 2, crush));
+                    f.trace(enemy.cell);
+                }
+            }
+            case SANDSTORM -> {
+                for (Fighter enemy : fighters) {
+                    if (enemy.far == f.far || enemy.hp <= 0 || !Board.inFan(f.cell, t.cell, enemy.cell)) continue;
+                    enemy.shield = 0;
+                    damage(f, enemy, power * (enemy == t ? 150 : 90) / 100);
+                    f.trace(enemy.cell);
+                }
+            }
+            case NIGHTMARE -> {
+                int stolen = Math.min(2, t.hits);
+                t.hits -= stolen;
+                int bite = damage(f, t, power * (100 + stolen * 60) / 100);
+                f.heal(bite / 2);
+            }
+            case RING -> {
+                int burning = 0;
+                for (int cell : Board.NEIGHBORS[f.cell]) {
+                    Fighter foe = grid[cell];
+                    if (foe != null && foe.far != f.far && foe.burningUntil > tick) burning++;
+                }
+                shield(f, f.max * 6 * Math.min(3, burning) / 100);
+                pulse(f);
+            }
             case PACK, CALL_VEX -> {
                 f.summoned = true;
                 f.pending = 2;
+                f.quarry = t;
+                f.summonCenter = f.form == Form.WOLF ? f.cell : t.cell;
+                if (f.form == Form.WOLF) mark(t, 80);
                 callPair(f);
             }
-            case BASIC, BLINK, FIREBALL -> throw new IllegalStateException("Unexpected skill " + f.form);
+            case PACK_BITE, VEX_STRIKE, BLINK, FIREBALL -> throw new IllegalStateException("Unexpected skill " + f.form);
         }
-        damage(f, t, power * 80 * f.bonus(Bond.DAWN) / 100);
+    }
+
+    private boolean isolated(Fighter target) {
+        for (int cell : Board.NEIGHBORS[target.cell]) {
+            Fighter neighbor = grid[cell];
+            if (neighbor != null && neighbor.far == target.far) return false;
+        }
+        return true;
+    }
+
+    private Fighter lowestAlly(Fighter center, int range, Fighter exclude, boolean teammatesOnly) {
+        Fighter low = null;
+        for (Fighter other : fighters) {
+            if (other == exclude || other.far != center.far || other.hp <= 0) continue;
+            if (teammatesOnly && (other == center || other.form.summon())) continue;
+            if (Board.distance(center.cell, other.cell) > range) continue;
+            if (low == null || other.hp * low.max < low.hp * other.max) low = other;
+        }
+        return low;
+    }
+
+    private Fighter linkedEnemy(Fighter target, int range, Fighter exclude) {
+        Fighter nearest = null;
+        for (Fighter other : fighters) {
+            if (other == target || other == exclude || other.far != target.far || other.hp <= 0) continue;
+            int d = Board.distance(target.cell, other.cell);
+            if (d > range) continue;
+            if (nearest == null || d < Board.distance(target.cell, nearest.cell)
+                    || d == Board.distance(target.cell, nearest.cell) && other.hp < nearest.hp) nearest = other;
+        }
+        return nearest;
+    }
+
+    private void resonate(Fighter caster, Fighter ally) {
+        ally.heal(caster.power * 160 / 100);
+        if (!ally.summoned && ally.goal > 0 && tick >= ally.ringEnd) {
+            ally.hits = Math.min(ally.goal - 1, ally.hits + 1);
+        }
+        caster.trace(ally.cell);
     }
 
     int survivors(boolean far) {
@@ -422,14 +661,15 @@ final class Battle {
         for (Fighter f : fighters) {
             int cell = flip ? Board.mirror(f.cell) : f.cell;
             int aim = flip && f.aim >= 0 ? Board.mirror(f.aim) : f.aim;
-            List<Integer> path = f.fireballHits;
+            List<Integer> path = f.castCells == null ? List.of() : f.castCells;
             if (flip && !path.isEmpty()) path = path.stream().map(Board::mirror).toList();
             Fighter forced = ended ? null : f.forcedTarget(tick);
-            units.add(new Unit(f.id, f.far != flip, f.piece, cell, f.hp, f.max, aim, f.skill, f.stun,
+            units.add(new Unit(f.id, f.far != flip, f.piece, cell, f.hp, f.max, aim, f.skill, Math.max(0, f.boundUntil - tick) / TICKS,
                     ended || f.hp == 0 ? 0 : Math.max(0, f.ringEnd - tick),
                     ended || f.hp == 0 ? 0 : Math.max(0, f.burningUntil - tick),
                     f.healing, f.hits, f.summoned ? 0 : f.goal, path, f.recovered,
-                    forced == null ? 0 : f.tauntEnd - tick, forced == null ? -1 : forced.id));
+                    forced == null ? 0 : f.tauntEnd - tick, forced == null ? -1 : forced.id,
+                    f.hp <= 0 ? 0 : f.shield, Math.max(0, f.markedUntil - tick), Math.max(0, f.nextBind - tick)));
         }
         return units;
     }

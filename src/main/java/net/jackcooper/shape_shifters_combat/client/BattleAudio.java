@@ -114,22 +114,32 @@ final class BattleAudio {
                 accent(SoundEvents.ENTITY_ENDERMAN_TELEPORT, from, 1.48f, .28f, 0);
                 accent(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, target, 1.38f, .28f, .68f);
             }
-            case HEAL, MEND -> accent(SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, from, 1.52f, .43f, .18f);
-            case CLAW -> accent(SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, target, .9f, .31f, .67f);
-            case BIND -> accent(f == Form.SNOW ? SoundEvents.BLOCK_GLASS_PLACE : SoundEvents.BLOCK_CHAIN_HIT,
-                    target, f == Form.SNOW ? 1.55f : 1.13f, .29f, .68f);
-            case FLARE -> accent(f == Form.FROST ? SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK :
-                    SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, target, 1.36f, .27f, .68f);
-            case DRAIN -> accent(SoundEvents.ENTITY_ILLUSIONER_CAST_SPELL, from, 1.57f, .22f, .42f);
-            case GUARD -> accent(f == Form.BOUGH ? Registries.SOUND_EVENT.getOrEmpty(SPROUT)
-                    .orElse(SoundEvents.BLOCK_GRASS_BREAK) : SoundEvents.ITEM_SHIELD_BLOCK, from, .98f, .37f, .2f);
+            case MEND -> accent(SoundEvents.BLOCK_ENCHANTMENT_TABLE_USE, from, 1.52f, .34f, .18f);
+            case RIPPLE -> accent(SoundEvents.ENTITY_PLAYER_SPLASH, from, 1.66f, .21f, .33f);
+            case CHIME -> accent(SoundEvents.BLOCK_AMETHYST_BLOCK_RESONATE, from, 1.24f, .37f, .17f);
+            case POUNCE -> accent(SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, target, .9f, .31f, .67f);
+            case LEAP -> accent(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP, target, 1.75f, .31f, .67f);
+            case SILK -> accent(SoundEvents.BLOCK_CHAIN_HIT, target, 1.13f, .29f, .68f);
+            case MOONWEB -> accent(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, target, .82f, .34f, .52f);
+            case SNOWBALL -> accent(SoundEvents.BLOCK_GLASS_PLACE, target, 1.55f, .29f, .68f);
+            case ICICLES -> accent(SoundEvents.BLOCK_AMETHYST_BLOCK_BREAK, target, 1.36f, .27f, .68f);
+            case FLARE -> accent(SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST, target, 1.36f, .27f, .68f);
+            case SONAR -> accent(SoundEvents.ENTITY_BAT_TAKEOFF, from, 1.5f, .24f, .24f);
+            case TRANSFUSE -> accent(SoundEvents.ENTITY_EVOKER_CAST_SPELL, from, 1.3f, .21f, .36f);
+            case ECLIPSE -> accent(SoundEvents.ITEM_SHIELD_BLOCK, from, 1.4f, .24f, .51f);
+            case NIGHTMARE -> accent(SoundEvents.ENTITY_ILLUSIONER_CAST_SPELL, from, 1.1f, .22f, .42f);
+            case BUBBLE -> accent(SoundEvents.BLOCK_BUBBLE_COLUMN_BUBBLE_POP, from, .85f, .37f, .2f);
+            case PRESSURE -> accent(SoundEvents.ENTITY_GENERIC_SPLASH, target, .65f, .3f, .61f);
+            case SANDSTORM -> accent(SoundEvents.BLOCK_SAND_BREAK, target, .75f, .45f, .46f);
+            case ROOTS -> accent(Registries.SOUND_EVENT.getOrEmpty(SPROUT)
+                    .orElse(SoundEvents.BLOCK_GRASS_BREAK), from, .98f, .37f, .2f);
             case TAUNT -> {
                 accent(Registries.SOUND_EVENT.getOrEmpty(FIN).orElse(SoundEvents.ENTITY_PLAYER_ATTACK_SWEEP),
                         from, 1.12f, .30f, .18f);
                 accent(Registries.SOUND_EVENT.getOrEmpty(SURF).orElse(SoundEvents.ENTITY_GENERIC_SPLASH),
                         target, 1.25f, .38f, .68f);
             }
-            case BASIC -> { }
+            case PACK_BITE, VEX_STRIKE -> { }
         }
     }
 

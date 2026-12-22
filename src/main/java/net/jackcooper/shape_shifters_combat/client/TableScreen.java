@@ -72,6 +72,7 @@ final class TableScreen extends Screen {
     private boolean shop, help, exiting, moved, drafting;
     private Card hoveredCard;
     private Piece tooltip;
+    private int tooltipGoal;
     private Bond hoveredBond;
     private float time;
 
@@ -197,6 +198,7 @@ final class TableScreen extends Screen {
         mouseY = uy(my);
         controls.clear();
         tooltip = null;
+        tooltipGoal = -1;
         hoveredCard = null;
         hoveredBond = null;
         time = (Util.getMeasuringTimeMs() - origin) * .001f;
@@ -479,7 +481,12 @@ final class TableScreen extends Screen {
         int range = previewRange(placementCell(hover));
         c.draw(() -> court.drawLabels(c, game, previous, progress, draggedSlot(), animationTime(now)));
         if (!shop && !drafting && grab == null) {
-            for (Unit u : game.units()) if (u.cell() == hover && u.hp() > 0) tooltip = u.piece();
+            for (Unit u : game.units()) {
+                if (u.cell() != hover || u.hp() <= 0) continue;
+                tooltip = u.piece();
+                tooltipGoal = u.goal();
+                break;
+            }
         }
         panels.draw(c, () -> drawPanels(c));
         Vanilla.item(c, Items.ENCHANTED_BOOK, 28, 81, 28);
@@ -703,7 +710,10 @@ final class TableScreen extends Screen {
             if (hot || i == draggedSlot()) Vanilla.slot(c, x, BENCH_Y, 75, BENCH_HEIGHT, i == draggedSlot() ? 0x6888a1 : 0xb5b5b5);
             if (p != null && i != draggedSlot()) {
                 CombatModels.preview(c, p.form(), x + 37, 544, 43, -27, time + i * .34f);
-                if (hot && grab == null) tooltip = p;
+                if (hot && grab == null) {
+                    tooltip = p;
+                    tooltipGoal = -1;
+                }
                 for (int n = 0; n < p.stars(); n++) c.fill(x + 5 + n * 8, 497, x + 11 + n * 8, 503, 0xffffda5a);
                 c.fill(x + 2, 551, x + 73, 569, 0xff353535);
                 pieceName(c, p, x + 37, 554, 66, 1.48f);
@@ -856,7 +866,8 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(), I18n.translate(f.reach.translationKey), f.range),
                 x + 14, y + 38, 366, 1.6f, 0xffffff);
         String skill = I18n.translate(f.skill.translationKey);
-        if (!f.summon()) skill = I18n.translate("shape_shifters_combat.unit.charge", skill, f.charge());
+        int goal = tooltipGoal < 0 ? f.charge() : tooltipGoal;
+        if (goal > 0) skill = I18n.translate("shape_shifters_combat.unit.charge", skill, goal);
         wrapped(c, skill + "   " + I18n.translate(f.skill.descriptionKey), x + 14, y + 59, 366, 48, 1.43f, 0xffda65, false);
         if (f.summon()) {
             fit(c, I18n.translate("shape_shifters_combat.unit.excluded"), x + 14, y + 118, 366, 1.42f, 0xc3c3c3);
@@ -881,6 +892,7 @@ final class TableScreen extends Screen {
             I18n.translate("shape_shifters_combat.guide.shop"),
             I18n.translate("shape_shifters_combat.guide.upgrade"),
             I18n.translate("shape_shifters_combat.guide.range"),
+            I18n.translate("shape_shifters_combat.guide.effects"),
             I18n.translate("shape_shifters_combat.guide.bonds"),
             I18n.translate("shape_shifters_combat.guide.income"),
             I18n.translate("shape_shifters_combat.guide.perks"),
@@ -889,7 +901,7 @@ final class TableScreen extends Screen {
             I18n.translate("shape_shifters_combat.guide.mirror"),
             I18n.translate("shape_shifters_combat.guide.world")
         };
-        for (int i = 0; i < lines.length; i++) fit(c, lines[i], 245, 137 + i * 23, 594, 1.65f, i % 2 == 0 ? PAPER : MUTED);
+        for (int i = 0; i < lines.length; i++) fit(c, lines[i], 245, 136 + i * 22, 594, 1.65f, i % 2 == 0 ? PAPER : MUTED);
         button(c, 450, 473, 180, 40, I18n.translate("shape_shifters_combat.guide.back"), MINT, () -> help = false);
     }
 

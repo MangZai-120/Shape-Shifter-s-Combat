@@ -6,6 +6,7 @@ import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.Wire.Phase;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Form;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.VertexConsumer;
@@ -121,7 +122,7 @@ final class Court {
             targetYaw = (float) Math.toDegrees(Math.atan2(x(to) - x(from), (y(to) - y(from)) / Garden.SIN));
         }
 
-        void render(MatrixStack m, VertexConsumerProvider buffers, Unit u, float px, float py, float time) {
+        void render(MatrixStack m, VertexConsumerProvider buffers, Unit u, float px, float py, float height, float time) {
             float dt = Math.min(.1f, time - previousTime);
             previousTime = time;
             yaw += MathHelper.wrapDegrees(targetYaw - yaw) * Math.min(1, 16 * dt);
@@ -137,7 +138,7 @@ final class Court {
             float z = (float) Garden.groundZ(py + MathHelper.cos(radians) * reach * Garden.SIN);
             float x = (float) Garden.groundX(px + MathHelper.sin(radians) * reach, z);
             m.push();
-            m.translate(x, .025f, z);
+            m.translate(x, .025f + height, z);
             CombatModels.draw(m, buffers, u.piece().form(), size / Garden.scale(z), yaw,
                     time + u.id() * .47f, stride, moving, attackPhase, skill, hurt, Garden.light(x, z));
             m.pop();
@@ -161,8 +162,9 @@ final class Court {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
             Unit prev = previous(last, u);
-            float x = MathHelper.lerp(progress, Board.x(prev.cell()), Board.x(u.cell()));
-            float z = MathHelper.lerp(progress, Garden.z(prev.cell()), Garden.z(u.cell()));
+            float travel = travel(u, progress);
+            float x = MathHelper.lerp(travel, Board.x(prev.cell()), Board.x(u.cell()));
+            float z = MathHelper.lerp(travel, Garden.z(prev.cell()), Garden.z(u.cell()));
             for (int i = 0; i < 4; i++) {
                 float sx = i >= 2 ? 1 : -1;
                 float sz = i == 0 || i == 3 ? -1 : 1;
@@ -176,9 +178,11 @@ final class Court {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
             Unit prev = previous(last, u);
-            float px = MathHelper.lerp(progress, x(prev.cell()), x(u.cell()));
-            float py = MathHelper.lerp(progress, y(prev.cell()), y(u.cell()));
-            actors[u.id()].render(m, buffers, u, px, py, time);
+            float travel = travel(u, progress);
+            float px = MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
+            float py = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
+            float height = leaping(u) ? 5.6f * travel * (1 - travel) : 0;
+            actors[u.id()].render(m, buffers, u, px, py, height, time);
         }
         buffers.draw();
         effects.render(m, buffers, view.units(), last, progress, time);
@@ -217,8 +221,10 @@ final class Court {
                 continue;
             }
             Unit prev = previous(last, u);
-            float px = MathHelper.lerp(progress, x(prev.cell()), x(u.cell()));
-            float py = MathHelper.lerp(progress, y(prev.cell()), y(u.cell()));
+            float travel = travel(u, progress);
+            float px = MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
+            float py = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
+            if (leaping(u)) py -= 45f * travel * (1 - travel);
             Fighter f = actors[u.id()];
             int hp = time < f.changed ? f.beforeHp : u.hp();
             if (hp > 0) {
@@ -243,18 +249,36 @@ final class Court {
                     ctx.fill(sx - 3, y + 3, sx + 2, y + 5, 0xffffce39);
                     ctx.fill(sx - 2, y + 1, sx + 1, y + 7, 0xffffe544);
                 }
-                if (u.stun() > 0) ctx.fill(x + 13, y - 6, x + 23, y - 1, 0xff8dc3fe);
+                if (u.shield() > 0) {
+                    int shield = MathHelper.clamp(Math.round(44f * u.shield() / u.max()), 1, 44);
+                    ctx.fill(x - 23, y - 4, x - 21 + shield, y, 0xff113353);
+                    ctx.fill(x - 22, y - 3, x - 22 + shield, y - 1, 0xff92faff);
+                }
+                if (u.bindLockTicks() > 0) {
+                    ctx.fill(x + 13, y - 6, x + 23, y - 1, u.stun() > 0 ? 0xff8dc3fe : 0xff544888);
+                }
+                if (u.markedTicks() > 0) {
+                    ctx.fill(x - 4, y - 10, x + 4, y - 7, 0xffff5263);
+                    ctx.fill(x - 2, y - 7, x + 2, y - 5, 0xffff985c);
+                }
                 if (SkillEffects.taunted(u, progress)) {
                     int remaining = Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS);
-                    ctx.fill(x - 23, y - 4, x + 23, y, 0xff142635);
-                    ctx.fill(x - 22, y - 3, x - 22 + remaining, y - 1, 0xff49e1ff);
+                    int barY = u.shield() > 0 || u.bindLockTicks() > 0 || u.markedTicks() > 0 ? y + 12 : y - 4;
+                    ctx.fill(x - 23, barY, x + 23, barY + 4, 0xff142635);
+                    ctx.fill(x - 22, barY + 1, x - 22 + remaining, barY + 3, 0xff49e1ff);
                     ctx.fill(x + 25, y - 4, x + 34, y + 10, 0xff19374a);
                     ctx.fill(x + 28, y - 2, x + 31, y + 4, 0xffffce51);
                     ctx.fill(x + 28, y + 5, x + 31, y + 8, 0xffffce51);
                 }
-            }
-            if (f.skill && time - f.attack < .72f && hp > 0) {
-                TableScreen.label(ctx, I18n.translate(u.piece().form().skill.translationKey), (int) px, (int) py - 86, 1.68f, 0xffdb54, true);
+                if (f.skill && time - f.attack < .60f) {
+                    String title = I18n.translate(u.piece().form().skill.translationKey);
+                    int pixels = MinecraftClient.getInstance().textRenderer.getWidth(title);
+                    float scale = Math.min(1.42f, 72f / Math.max(1, pixels));
+                    int half = Math.round(pixels * scale * .5f) + 4;
+                    int top = Math.max(49, y - (u.markedTicks() > 0 ? 27 : 21));
+                    ctx.fill(x - half, top, x + half, top + 16, 0xdc191322);
+                    TableScreen.label(ctx, title, x, top + 2, scale, 0xffff95, true);
+                }
             }
             float elapsed = time - f.changed;
             if (elapsed >= 0 && elapsed < .49f) {
@@ -264,6 +288,14 @@ final class Court {
                 TableScreen.label(ctx, (heal ? "+" : "") + f.healthChange, x, y, 1.7f, heal ? 0xb6ff87 : 0xfff1b0, true);
             }
         }
+    }
+
+    private static boolean leaping(Unit u) {
+        return u.skill() && u.piece().form() == Form.JUMPER;
+    }
+
+    static float travel(Unit u, float progress) {
+        return leaping(u) ? Math.min(1, progress / .68f) : progress;
     }
 
     private static Unit previous(List<Unit> last, Unit unit) {
