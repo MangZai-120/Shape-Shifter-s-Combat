@@ -70,7 +70,7 @@ final class Battle {
         Fighter igniter;
         Fighter taunter;
         int tauntEnd;
-        int[] trajectory;
+        List<Integer> fireballHits = List.of();
         int pending;
         boolean summoned, healing;
         final int goal;
@@ -117,7 +117,7 @@ final class Battle {
             f.aim = -1;
             f.recovered = 0;
             f.skill = f.healing = false;
-            f.trajectory = null;
+            f.fireballHits = List.of();
         }
         if (done()) return;
         steps++;
@@ -142,21 +142,24 @@ final class Battle {
             if (f.stun > 0) { f.stun--; continue; }
             if (f.wait > 0) { f.wait--; continue; }
             Fighter forced = f.forcedTarget(tick);
-            Fighter target = forced != null ? forced : nearest(f, f.cell);
+            boolean foxfire = f.form == Form.RED && f.hits + 1 >= f.goal;
+            Fighter target = forced != null ? forced : selectEnemy(f, f.cell, foxfire);
             if (target == null) break;
             if (f.form == Form.SPIRIT && f.hits + 1 >= f.goal && blink(f, forced)) continue;
             if (forced == null && f.form == Form.ALLAY && healAlly(f)) continue;
-            if (Board.distance(f.cell, target.cell) <= f.form.range) attack(f, target);
+            if (foxfire || Board.distance(f.cell, target.cell) <= f.form.range) attack(f, target);
             else advance(f, forced);
         }
     }
 
-    private Fighter nearest(Fighter f, int cell) {
+    private Fighter selectEnemy(Fighter f, int cell, boolean farthest) {
         int best = Integer.MAX_VALUE;
         Fighter target = null;
         for (Fighter other : fighters) {
             if (f.far == other.far || other.hp == 0) continue;
-            int score = Board.distance(cell, other.cell) * 1000 + other.hp * 100 / other.max;
+            // Both targeting modes break distance ties by the lowest remaining health ratio.
+            int distance = Board.distance(cell, other.cell);
+            int score = (farthest ? -distance : distance) * 1000 + other.hp * 100 / other.max;
             if (score < best) { best = score; target = other; }
         }
         return target;
@@ -173,7 +176,7 @@ final class Battle {
             for (int next : Board.NEIGHBORS[at]) {
                 if (grid[next] != null || first[next] >= 0) continue;
                 first[next] = at == f.cell ? next : first[at];
-                Fighter target = forced != null ? forced : nearest(f, next);
+                Fighter target = forced != null ? forced : selectEnemy(f, next, false);
                 if (target != null && Board.distance(next, target.cell) <= f.form.range) {
                     grid[f.cell] = null;
                     f.face(f.cell, first[next]);
@@ -309,30 +312,22 @@ final class Battle {
     }
 
     private void fireball(Fighter f, Fighter target) {
-        // Scale Red's 12-block penetration / 18-block flight to two / three board cells.
-        int[] path = Board.line(f.cell, target.cell, f.form.range);
-        f.trajectory = path;
-        int end = path[path.length - 1];
-        f.aim = end;
-        // Cone, pierce, chain and explosion may cover the same hex. Resolve its strongest
-        // impact once, then apply a single burn, regardless of collection or attack order.
+        int[] path = Board.line(f.cell, target.cell, Board.distance(f.cell, target.cell));
+        // Capture every impact before applying damage. Deaths or movement later in this
+        // step must not change the blast origins seen by either viewer.
+        List<Integer> hits = new ArrayList<>(path.length);
         int[] impact = new int[Board.SIZE];
-        for (int cell : Board.NEIGHBORS[f.cell]) {
-            Fighter near = grid[cell];
-            if (near == null || near.far == f.far) continue;
-            int dot = Board.dot(f.cell, cell, target.cell);
-            if (dot > 0 && dot * dot > Board.dot(f.cell, target.cell, target.cell)) impact[cell] = 75;
-        }
-        for (int i = 0; i < Math.min(2, path.length); i++) {
-            Fighter pierced = grid[path[i]];
+        for (int cell : path) {
+            Fighter pierced = grid[cell];
             if (pierced == null || pierced.far == f.far) continue;
-            impact[path[i]] = 160;
-            for (int next : Board.NEIGHBORS[path[i]]) {
-                impact[next] = Math.max(impact[next], 45);
+            hits.add(cell);
+            impact[cell] = 160;
+            int splash = pierced == target ? 55 : 45;
+            for (int next : Board.NEIGHBORS[cell]) {
+                impact[next] = Math.max(impact[next], splash);
             }
         }
-        impact[end] = 160;
-        for (int next : Board.NEIGHBORS[end]) impact[next] = Math.max(impact[next], 55);
+        f.fireballHits = hits;
         for (Fighter foe : fighters) {
             if (foe.far == f.far || foe.hp <= 0) continue;
             int damage = impact[foe.cell];
@@ -427,11 +422,8 @@ final class Battle {
         for (Fighter f : fighters) {
             int cell = flip ? Board.mirror(f.cell) : f.cell;
             int aim = flip && f.aim >= 0 ? Board.mirror(f.aim) : f.aim;
-            List<Integer> path = List.of();
-            if (f.trajectory != null) {
-                path = new ArrayList<>(f.trajectory.length);
-                for (int c : f.trajectory) path.add(flip ? Board.mirror(c) : c);
-            }
+            List<Integer> path = f.fireballHits;
+            if (flip && !path.isEmpty()) path = path.stream().map(Board::mirror).toList();
             Fighter forced = ended ? null : f.forcedTarget(tick);
             units.add(new Unit(f.id, f.far != flip, f.piece, cell, f.hp, f.max, aim, f.skill, f.stun,
                     ended || f.hp == 0 ? 0 : Math.max(0, f.ringEnd - tick),

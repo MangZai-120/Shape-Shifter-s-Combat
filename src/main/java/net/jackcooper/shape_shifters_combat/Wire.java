@@ -36,6 +36,7 @@ public final class Wire {
     public record Directory(int tab, String search, int page, int pages, int friends, int requests, List<Guest> guests) {}
     public record Lobby(String host, List<String> members, Directory directory, int seconds, boolean master, Text notice) {}
     public record Seat(String name, boolean bot, int hp, int level, int rank, boolean ready) {}
+    // trajectory lists the enemy hexes pierced by Foxfire, in flight order including the final target.
     public record Unit(int id, boolean enemy, Piece piece, int cell, int hp, int max, int aim, boolean skill, int stun,
                        int ringTicks, int burnTicks, boolean healing, int charge, int goal, List<Integer> trajectory,
                        int recovered, int tauntTicks, int taunterId) {}

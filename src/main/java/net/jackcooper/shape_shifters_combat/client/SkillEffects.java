@@ -72,6 +72,16 @@ final class SkillEffects {
             if (u.aim() < 0 || u.healing()) continue;
             Form form = u.piece().form();
             if (form.range > 1) missiles.add(u);
+            if (form == Form.RED && u.skill()) {
+                // Project each hit onto the straight flight path. Empty hexes and allied
+                // units take travel time but never produce an explosion.
+                int lengthSquared = Board.dot(u.cell(), u.aim(), u.aim());
+                for (int cell : u.trajectory()) {
+                    float contact = CONTACT * Board.dot(u.cell(), cell, u.aim()) / lengthSquared;
+                    impacts.add(new Impact(cell, form, true, time + contact));
+                }
+                continue;
+            }
             impacts.add(new Impact(u.aim(), form, u.skill(), time + (form == Form.FALLEN ? ARROW_CONTACT : CONTACT)));
         }
         missiles.sort(BY_FORM);
@@ -125,8 +135,6 @@ final class SkillEffects {
             if (u.skill()) cast(entry, light, u, previous, progress);
             if (u.healing()) {
                 heal(entry, light, x, z, Board.x(u.aim()), Garden.z(u.aim()), progress);
-            } else if (form == Form.RED && u.skill()) {
-                fireballImpact(entry, light, units, last, u, progress);
             }
         }
         for (Unit u : missiles) trail(entry, light, u, progress * STEP / CONTACT);
@@ -313,8 +321,6 @@ final class SkillEffects {
                 sprite(m, buffers.getBuffer(SNOWBALL), x, height, z, u.skill() ? .73f : .56f, frost);
             }
             case RED -> {
-                // Red keeps the piercing soul-fire ultimate. Its ordinary attack carries
-                // SSC's Fire Charm Paper in a rotating ring, followed by sparks.
                 if (u.skill()) {
                     fire(m, buffers.getBuffer(SOUL), u, progress);
                 } else {
@@ -384,7 +390,13 @@ final class SkillEffects {
         float age = (time - hit.start()) / .34f;
         if (age < 0 || age >= 1) return;
         float x = Board.x(hit.cell()), z = Garden.z(hit.cell());
-        if (hit.form() == Form.ORCAFIS && hit.skill()) {
+        if (hit.form() == Form.RED && hit.skill()) {
+            float wave = Math.min(1, age * 2);
+            if (wave < 1) {
+                burst(m, out, x, .45f, z, wave, 1.35f, 0xffac41);
+                circle(m, out, x, .12f, z, .24f + wave * 1.8f, .1f, fade(0x6bf7ff, wave));
+            }
+        } else if (hit.form() == Form.ORCAFIS && hit.skill()) {
             for (int cell : Board.NEIGHBORS[hit.cell()]) {
                 float dx = Board.x(cell) - x, dz = Garden.z(cell) - z;
                 float rise = MathHelper.sin(age * MathHelper.PI);
@@ -483,58 +495,13 @@ final class SkillEffects {
     private static void fire(MatrixStack.Entry m, VertexConsumer out, Unit u, float p) {
         float x = Board.x(u.cell()), z = Garden.z(u.cell());
         float dx = Board.x(u.aim()) - x, dz = Garden.z(u.aim()) - z;
-        if (u.skill() && u.piece().form() == Form.RED && p < .52f) {
-            float facing = (float) Math.atan2(dz, dx);
-            for (int i = -4; i <= 4; i++) {
-                float a = facing + i * .23f;
-                float reach = (.36f + 3.2f * p) * (1 - Math.abs(i) * .04f);
-                sprite(m, out, x + MathHelper.cos(a) * reach, .64f + .42f * p,
-                        z + MathHelper.sin(a) * reach, .34f - .48f * p, 0xe0ffffff);
-            }
-        }
-        // The large fox fire moves in a straight line and slows near its detonation point.
+        boolean foxfire = u.piece().form() == Form.RED && u.skill();
         for (int i = 4; i >= 0; i--) {
-            float t = p / .69f - .068f * i;
+            float t = (foxfire ? p * STEP / CONTACT : p / .69f) - .068f * i;
             if (t < 0 || t > 1) continue;
-            if (u.skill()) t *= 1.65f - .65f * t;
+            if (u.skill() && !foxfire) t *= 1.65f - .65f * t;
             float size = (u.skill() ? .84f : .48f) * (1 - .18f * i);
             sprite(m, out, x + dx * t, .76f, z + dz * t, size, 0xffffffff);
-        }
-    }
-
-    private static void fireballImpact(MatrixStack.Entry m, VertexConsumer out, List<Unit> units,
-                                       List<Unit> last, Unit caster, float p) {
-        int end = caster.aim();
-        // A shot that hits the edge can take several different paths to the same hex.
-        // The server resolves that choice and mirrors the path for the second viewer.
-        List<Integer> line = caster.trajectory();
-        for (int i = 0; i < line.size(); i++) {
-            int cell = line.get(i);
-            float age = (p - .67f * (i + 1) / line.size()) / .31f;
-            if (age <= 0 || age >= 1) continue;
-            float x = Board.x(cell), z = Garden.z(cell);
-            if (cell == end) {
-                burst(m, out, x, .45f, z, age, 1.5f, 0xffac41);
-                circle(m, out, x, .12f, z, .28f + age * 1.82f, .11f, fade(0xffce65, age));
-            }
-            if (i >= 2) continue;
-            boolean struck = false;
-            for (Unit u : units) {
-                if (u.enemy() != caster.enemy() && u.cell() == cell && u.id() < last.size()
-                        && last.get(u.id()).hp() + u.recovered() > u.hp()) struck = true;
-            }
-            if (!struck) continue;
-            circle(m, out, x, .58f, z, .26f + age, .09f, fade(0x6bf7ff, age));
-            for (Unit u : units) {
-                if (u.enemy() == caster.enemy() || Board.distance(cell, u.cell()) != 1
-                        || u.id() >= last.size() || last.get(u.id()).hp() + u.recovered() <= u.hp()) continue;
-                for (int dot = 0; dot < 3; dot++) {
-                    float t = age - dot * .13f;
-                    if (t <= 0) continue;
-                    sprite(m, out, MathHelper.lerp(t, x, Board.x(u.cell())), .58f + .22f * MathHelper.sin(t * MathHelper.PI),
-                            MathHelper.lerp(t, z, Garden.z(u.cell())), .15f - dot * .03f, 0xff7cfaff);
-                }
-            }
         }
     }
 

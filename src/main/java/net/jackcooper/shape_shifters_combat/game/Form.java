@@ -34,7 +34,7 @@ public enum Form {
     ABYSS("axolotl_abyssal_overlord", TIDE, WARD, 4, 340, 31, MELEE, Skill.FLARE),
     SAND("anubis_wolf_golden_sandstorm", DAWN, HUNT, 4, 241, 43, MELEE, Skill.CLAW),
     DREAM("wild_cat_nightmare", DUSK, ARC, 4, 222, 41, MELEE, Skill.DRAIN),
-    SPIRIT("familiar_fox_mancianima", GROVE, HUNT, 4, 222, 34, MELEE, Skill.BLINK),
+    SPIRIT("familiar_fox_mancianima", GROVE, HUNT, 4, 244, 34, MELEE, Skill.BLINK),
 
     SP_FOX("familiar_fox_spirit_realm_lord", DUSK, WARD, 3, 265, 26, MELEE, Skill.RING),
     RED("familiar_fox_red", DAWN, ARC, 4, 192, 31, RANGED, Skill.FIREBALL),
