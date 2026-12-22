@@ -65,7 +65,7 @@ final class Battle {
         final List<Card> cards;
         int cell, hp, wait, hits, boundUntil, nextBind, recovered;
         int shield, shieldEnd, markedUntil;
-        boolean eclipseUsed, firstStrike = true;
+        boolean eclipseUsed, bulwarkUsed, firstStrike = true;
         int headingX, headingRow;
         int ringStart, ringEnd, nextPulse;
         int burningUntil, nextBurn;
@@ -95,8 +95,16 @@ final class Battle {
             hits = form.reach == Form.Reach.MELEE && cards.contains(Card.SPARK) ? 1 : 0;
             int vitality = (cards.contains(Card.BARK) ? 9 : 0) + (cards.contains(Card.ROOT) ? 5 : 0);
             int attack = (cards.contains(Card.FANG) ? 7 : 0) + (cards.contains(Card.BANISH) ? 5 : 0);
+            if (form.summon() && cards.contains(Card.BROOD)) {
+                vitality += 18;
+                attack += 15;
+            }
             hp = max = piece.hp() * (100 + bonus(Bond.GROVE) * 20 + vitality) / 100;
             power = piece.power() * (100 + bonus(Bond.HUNT) * 20 + attack) / 100;
+            if (form.range == 1 && cards.contains(Card.VANGUARD)) {
+                shield = max * 12 / 100;
+                shieldEnd = 100;
+            }
         }
 
         int bonus(Bond bond) { return form.clan == bond ? clanTier : form.role == bond ? roleTier : 0; }
@@ -111,12 +119,14 @@ final class Battle {
             if (castCells == null) castCells = new ArrayList<>(3);
             castCells.add(cell);
         }
-        void heal(int amount) {
-            if (hp <= 0) return;
+        int heal(int amount) {
+            if (hp <= 0) return 0;
+            if (amount > 0 && cards.contains(Card.MEDIC)) amount = amount * 120 / 100;
             // Damage and healing can cancel each other in a single snapshot.
             int restored = Math.min(max - hp, amount);
             recovered += restored;
             hp += restored;
+            return amount - restored;
         }
     }
 
@@ -209,7 +219,7 @@ final class Battle {
     private void shield(Fighter target, int amount) {
         if (target.hp <= 0 || amount <= 0) return;
         target.shield = Math.max(target.shield, amount);
-        target.shieldEnd = tick + 60;
+        target.shieldEnd = Math.max(target.shieldEnd, tick + 60);
     }
 
     private void mark(Fighter target, int duration) {
@@ -229,6 +239,11 @@ final class Battle {
         if (target.hp <= 0) return 0;
         int percent = 100;
         if (tick < target.markedUntil) percent += 20;
+        if (from.form.range > 1 && from.cards.contains(Card.LONGBOW) && Board.distance(from.cell, target.cell) >= 3)
+            percent += 14;
+        if (tick >= 200 && from.cards.contains(Card.ENDURANCE)) percent += 12;
+        if ((tick < target.markedUntil || tick < target.nextBind) && from.cards.contains(Card.HUNTSMAN))
+            percent += 20;
         if (target.form.summon() && from.cards.contains(Card.BANISH)) percent += 50;
         if (target.hp * 2 < target.max && from.cards.contains(Card.FINISH)) percent += 18;
         int incoming = amount * percent * (100 - 15 * target.bonus(Bond.WARD)) / 10000;
@@ -240,8 +255,13 @@ final class Battle {
             target.eclipseUsed = true;
             shield(target, target.max * 16 / 100);
         }
+        if (!target.bulwarkUsed && target.hp > 0 && target.hp * 5 <= target.max * 2 && target.cards.contains(Card.BULWARK)) {
+            target.bulwarkUsed = true;
+            shield(target, target.max * 16 / 100);
+        }
         if (target.hp == 0) {
             grid[target.cell] = null;
+            if (!target.form.summon() && from.cards.contains(Card.RALLY)) from.heal(from.max * 12 / 100);
             if (from.hp > 0 && from.ringEnd > tick) {
                 from.ringEnd = Math.min(from.ringStart + 100, from.ringEnd + 20);
             }
@@ -293,9 +313,7 @@ final class Battle {
     }
 
     private void mend(Fighter caster, Fighter ally) {
-        int amount = caster.power * 260 / 100;
-        int overflow = amount - (ally.max - ally.hp);
-        ally.heal(amount);
+        int overflow = ally.heal(caster.power * 260 / 100);
         shield(ally, Math.min(overflow, ally.max * 12 / 100));
     }
 
@@ -371,7 +389,7 @@ final class Battle {
             }
             if (best < 0) return;
             Fighter summon = new Fighter(fighters.size(), owner.far, new Piece(form, owner.piece.stars()),
-                    best, Map.of(), List.of());
+                    best, Map.of(), owner.cards.contains(Card.BROOD) ? List.of(Card.BROOD) : List.of());
             fighters.add(summon);
             if (form == Form.WOLF_PUP) summon.quarry = owner.quarry;
             grid[best] = summon;

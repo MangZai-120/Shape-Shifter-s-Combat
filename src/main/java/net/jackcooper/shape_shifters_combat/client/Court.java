@@ -14,11 +14,13 @@ import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.resource.language.I18n;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix4f;
 
 final class Court {
     private final UnitBars bars = new UnitBars();
+    final UpgradeEffects upgrades = new UpgradeEffects();
     private boolean barsDirty = true;
     private static final float[] HEX_X = {0, 1, 1, 0, -1, -1};
     private static final float[] HEX_Z = {-1, -.5f, .5f, 1, .5f, -.5f};
@@ -46,20 +48,23 @@ final class Court {
         out.vertex(m, x, GRID_Y, z).color(color).next();
     }
 
-    static void drawGrid(MatrixStack matrices, VertexConsumerProvider.Immediate buffers, int hover, int range) {
+    static void drawGrid(MatrixStack matrices, VertexConsumerProvider.Immediate buffers, int hover, int range, int occupied) {
         VertexConsumer out = buffers.getBuffer(RenderLayer.getDebugQuads());
         Matrix4f position = matrices.peek().getPositionMatrix();
-        for (int i = 0; i < Board.SIZE; i++) hex(out, position, i, hover, range);
+        for (int i = 0; i < Board.SIZE; i++) hex(out, position, i, hover, range, i < Board.HOME && (occupied & (1 << i)) != 0);
         buffers.draw();
     }
 
-    private static void hex(VertexConsumer out, Matrix4f m, int i, int hover, int range) {
+    private static void hex(VertexConsumer out, Matrix4f m, int i, int hover, int range, boolean occupied) {
         boolean home = i < Board.HOME;
         boolean focus = i == hover;
         int edge = home ? 0xaaefffd8 : 0x55fff3c1;
         int body = home ? 0x302498a6 : 0x07fdb964;
         float inset = .975f;
-        if (focus) {
+        if (occupied) {
+            edge = 0xdfff8780;
+            body = focus ? 0xb5b52924 : 0x6a802b2a;
+        } else if (focus) {
             edge = range > 0 ? 0xfffff9d0 : 0xffffe477;
             body = range > 0 ? 0xcaffab32 : 0x80ffd538;
             inset = .92f;
@@ -143,7 +148,7 @@ final class Court {
             targetYaw = (float) Math.toDegrees(Math.atan2(x(to) - x(from), (y(to) - y(from)) / Garden.SIN));
         }
 
-        void render(MatrixStack m, VertexConsumerProvider buffers, Unit u, float px, float py, float height, float time) {
+        void render(MatrixStack m, VertexConsumerProvider buffers, Unit u, float px, float py, float height, float time, float pop) {
             float dt = Math.min(.1f, time - previousTime);
             previousTime = time;
             yaw += MathHelper.wrapDegrees(targetYaw - yaw) * Math.min(1, 16 * dt);
@@ -159,7 +164,11 @@ final class Court {
             float z = (float) Garden.groundZ(py + MathHelper.cos(radians) * reach * Garden.SIN);
             float x = (float) Garden.groundX(px + MathHelper.sin(radians) * reach, z);
             m.push();
-            m.translate(x, .025f + height, z);
+            m.translate(x, .025f + height + .62f * pop, z);
+            if (pop > 0) {
+                float scale = 1 + .18f * pop;
+                m.scale(scale, scale, scale);
+            }
             CombatModels.draw(m, buffers, u.piece().form(), size / Garden.scale(z), yaw,
                     time + u.id() * .47f, stride, moving, attackPhase, skill, hurt, Garden.light(x, z));
             m.pop();
@@ -202,6 +211,7 @@ final class Court {
             }
         }
         buffers.draw();
+        long now = Util.getMeasuringTimeMs();
         for (Unit u : view.units()) {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
@@ -210,7 +220,8 @@ final class Court {
             float px = MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
             float py = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
             float height = leaping(u) ? 5.6f * travel * (1 - travel) : 0;
-            actors[u.id()].render(m, buffers, u, px, py, height, time);
+            float pop = view.phase() == Phase.PLAN ? UpgradeEffects.bounce(upgrades.progress(u.cell(), u.piece(), now)) : 0;
+            actors[u.id()].render(m, buffers, u, px, py, height, time, pop);
         }
         buffers.draw();
         effects.render(m, buffers, view.units(), last, progress, time);
@@ -221,12 +232,15 @@ final class Court {
         ctx.getMatrices().translate(0, 0, 200);
         boolean planning = view.phase() == Phase.PLAN;
         boolean hasText = planning;
+        long now = Util.getMeasuringTimeMs();
         for (int i = 0; i < view.units().size(); i++) {
             Unit u = view.units().get(i);
             Fighter f = actors[u.id()];
             if (planning) {
                 int hp = draggedSlot < Board.HOME && u.cell() == draggedSlot ? 0 : u.hp();
                 int top = Math.max(56, Math.round(y(u.cell()) - step(u.cell()) * (.71f + .04f * u.piece().stars())) - 19);
+                float pop = UpgradeEffects.bounce(upgrades.progress(u.cell(), u.piece(), now));
+                top = Math.max(209, top - Math.round(30 * pop));
                 barsDirty |= f.layout(Math.round(x(u.cell())), top, hp, u.shield(), false, -1);
                 continue;
             }
@@ -265,7 +279,11 @@ final class Court {
             Fighter f = actors[u.id()];
             int x = f.barX;
             if (planning) {
-                if (f.barHp > 0) TableScreen.pieceName(ctx, u.piece(), x, f.barY + 2, 59, 1.38f);
+                if (f.barHp > 0) {
+                    TableScreen.pieceName(ctx, u.piece(), x, f.barY + 2, 59, 1.38f);
+                    UpgradeEffects.glints(ctx, x, (int) y(u.cell()) - 24,
+                            upgrades.progress(u.cell(), u.piece(), now), u.piece().stars());
+                }
                 continue;
             }
             if (f.barHp > 0 && f.skill && time - f.attack < .60f) {

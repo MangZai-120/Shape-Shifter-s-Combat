@@ -59,5 +59,13 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
                 countdown(state);
             });
         });
+        ClientPlayNetworking.registerGlobalReceiver(Wire.PROMOTIONS, (client, handler, buf, reply) -> {
+            UUID room = buf.readUuid();
+            var events = Wire.readPromotions(buf);
+            client.execute(() -> {
+                if (client.getNetworkHandler() == handler && client.currentScreen instanceof TableScreen table
+                        && table.room.equals(room)) table.promote(events);
+            });
+        });
     }
 }

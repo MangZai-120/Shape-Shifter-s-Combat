@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.function.BiConsumer;
 import net.jackcooper.shape_shifters_combat.Wire.Command;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
@@ -29,14 +30,21 @@ final class Squad {
     final String name;
     final Random random;
     final Piece[] slots = new Piece[Board.SLOTS];
-    final Form[] shop = new Form[5];
+    final Form[] shop = new Form[Board.SHOP_SIZE];
+    private final BiConsumer<Piece, Integer> onUpgrade;
     final List<Card> cards = new ArrayList<>(3);
     List<Card> offers = List.of();
     int life = Board.LIFE, coins = 12, level = 3, xp, rank, freeRolls;
     boolean ready, bot, lock;
+    private boolean soldThisRound;
     Text notice = Text.empty();
 
     Squad(String name, boolean bot, Random random) {
+        this(name, bot, random, (piece, slot) -> {});
+    }
+
+    Squad(String name, boolean bot, Random random, BiConsumer<Piece, Integer> onUpgrade) {
+        this.onUpgrade = onUpgrade;
         this.name = name;
         this.bot = bot;
         this.random = random;
@@ -50,6 +58,7 @@ final class Squad {
     void draft() {
         List<Card> pool = new ArrayList<>(List.of(Card.values()));
         pool.removeAll(cards);
+        if (level == Board.MAX_LEVEL) pool.remove(Card.APPRENTICE);
         Collections.shuffle(pool, random);
         offers = List.copyOf(pool.subList(0, 3));
     }
@@ -60,6 +69,7 @@ final class Squad {
         offers = List.of();
         if (card == Card.MINE) coins++;
         if (card == Card.MARKET) freeRolls++;
+        if (card == Card.APPRENTICE) gainXp(2);
         notice = Text.translatable("shape_shifters_combat.match.picked", Text.translatable(card.translationKey));
     }
 
@@ -98,16 +108,22 @@ final class Squad {
     }
 
     int deployed() {
-        int count = 0;
-        for (int i = 0; i < Board.HOME; i++) if (slots[i] != null) count++;
-        return count;
+        return Integer.bitCount(occupiedCells());
+    }
+
+    int occupiedCells() {
+        int cells = 0;
+        for (int i = 0; i < Board.HOME; i++) if (slots[i] != null) cells |= 1 << i;
+        return cells;
     }
 
     void nextTurn(int round, boolean win, boolean loss) {
         int income = 7 + (round % 2 == 0 && cards.contains(Card.MINE) ? 1 : 0) + (win ? 1 : 0);
+        if (cards.contains(Card.SAVINGS)) income += Math.min(2, coins / 10);
+        soldThisRound = false;
         freeRolls = (loss ? 1 : 0) + (cards.contains(Card.MARKET) ? 1 : 0);
         coins += income;
-        gainXp(2);
+        gainXp(cards.contains(Card.APPRENTICE) ? 3 : 2);
         if (!lock) refresh();
         ready = lock = false;
         var earnings = Text.translatable("shape_shifters_combat.match.income", income);
@@ -139,11 +155,8 @@ final class Squad {
                     if (card.ordinal() == b) { choose(card); return; }
                 }
             }
-            case "sell" -> {
-                if (!occupied(a) || b != slots[a].form().ordinal() * 4 + slots[a].stars()) return;
-                coins += slots[a].value();
-                slots[a] = null;
-            }
+            case "sell" -> sell(a, b);
+            case "reserve" -> { } // Ignore late battle commands after the phase has changed.
             case "move" -> {
                 if (!occupied(a) || b < 0 || b >= slots.length || a == b) return;
                 if (a >= Board.HOME && b < Board.HOME && slots[b] == null && deployed() >= level) {
@@ -160,9 +173,35 @@ final class Squad {
         }
     }
 
-    // During combat only these commands may update the squad for the next round.
+    int saleBonus() {
+        return !soldThisRound && cards.contains(Card.SALVAGE) ? 1 : 0;
+    }
+
+    private boolean sell(int slot, int expected) {
+        if (!occupied(slot) || expected != slots[slot].form().ordinal() * 4 + slots[slot].stars()) return false;
+        coins += slots[slot].value() + saleBonus();
+        soldThisRound = true;
+        slots[slot] = null;
+        notice = Text.empty();
+        return true;
+    }
+
+    // Never sell a live combatant. The bench remains available during a fight.
     boolean trade(Command c) {
         switch (c.action()) {
+            case "sell" -> { return c.a() >= Board.HOME && sell(c.a(), c.b()); }
+            case "reserve" -> {
+                // A battle owns a separate snapshot. Queue only into empty home cells, never swap a live unit out.
+                int from = c.a(), to = c.b();
+                if (from < Board.HOME || !occupied(from) || to < 0 || to >= Board.HOME) return false;
+                if (slots[to] != null) notice = Text.translatable("shape_shifters_combat.match.occupied");
+                else if (deployed() >= level) notice = Text.translatable("shape_shifters_combat.match.no_space");
+                else {
+                    slots[to] = slots[from];
+                    slots[from] = null;
+                    notice = Text.translatable("shape_shifters_combat.match.reserved", Text.translatable(slots[to].form().translationKey));
+                }
+            }
             case "buy" -> {
                 int slot = c.a();
                 if (slot < 0 || slot >= shop.length || shop[slot] == null || shop[slot].ordinal() != c.b()) return false;
@@ -197,33 +236,62 @@ final class Squad {
 
     private boolean occupied(int i) { return i >= 0 && i < slots.length && slots[i] != null; }
 
+    // 0 = new form, 1 = owned, 2/3 = resulting rank. Always use the actual roster,
+    // even while the client displays the frozen combat lineup.
+    private int purchaseHint(Form form) {
+        int ones = 0, twos = 0;
+        boolean owned = false;
+        for (Piece p : slots) {
+            if (p == null || p.form() != form) continue;
+            owned = true;
+            if (p.stars() == 1) ones++;
+            if (p.stars() == 2) twos++;
+        }
+        if (ones >= 2) return twos >= 2 ? 3 : 2;
+        return owned ? 1 : 0;
+    }
+
+    int[] shopHints() {
+        int[] hints = new int[shop.length];
+        for (int i = 0; i < shop.length; i++) {
+            if (shop[i] != null) hints[i] = purchaseHint(shop[i]);
+        }
+        return hints;
+    }
+
     private boolean buy(int offer) {
         Form form = shop[offer];
-        // Carry the purchased copy through possible chain merges before requiring a bench slot.
-        Piece piece = new Piece(form, 1);
+        int stars = Math.max(1, purchaseHint(form));
         int keep = -1;
-        while (piece.stars() < 3) {
-            int first = -1, second = -1;
-            for (int i = 0; i < slots.length; i++) {
-                if (!piece.equals(slots[i])) continue;
-                if (first == -1) first = i;
-                else { second = i; break; }
-            }
-            if (second == -1) break;
-            slots[first] = slots[second] = null;
-            keep = keep == -1 ? first : Math.min(keep, first);
-            piece = new Piece(form, piece.stars() + 1);
-        }
-        if (keep == -1) {
+        if (stars == 1) {
             for (int i = Board.HOME; i < slots.length; i++) {
                 if (slots[i] == null) { keep = i; break; }
             }
+            if (keep == -1) return false;
+        } else {
+            // The first two matching copies at each rank are consumed. Board slots
+            // precede bench slots, so a fielded unit retains its position.
+            for (int rank = 1; rank < stars; rank++) {
+                int needed = 2;
+                for (int i = 0; i < slots.length && needed > 0; i++) {
+                    Piece p = slots[i];
+                    if (p == null || p.form() != form || p.stars() != rank) continue;
+                    if (keep < 0 || i < keep) keep = i;
+                    slots[i] = null;
+                    needed--;
+                }
+            }
         }
-        if (keep == -1) return false;
+        Piece piece = new Piece(form, stars);
         slots[keep] = piece;
         shop[offer] = null;
         coins -= form.price;
-        if (piece.stars() > 1) notice = Text.translatable("shape_shifters_combat.match.upgraded", Text.translatable(form.translationKey), piece.stars());
+        if (stars > 1) {
+            if (cards.contains(Card.WORKSHOP)) coins += stars - 1;
+            if (stars == 3) onUpgrade.accept(new Piece(form, 2), -1);
+            onUpgrade.accept(piece, keep);
+            notice = Text.translatable("shape_shifters_combat.match.upgraded", Text.translatable(form.translationKey), stars);
+        }
         return true;
     }
 

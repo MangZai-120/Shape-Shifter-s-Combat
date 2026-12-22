@@ -12,6 +12,7 @@ import java.util.UUID;
 import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
 import net.jackcooper.shape_shifters_combat.Wire.Command;
 import net.jackcooper.shape_shifters_combat.Wire.Phase;
+import net.jackcooper.shape_shifters_combat.Wire.Promotion;
 import net.jackcooper.shape_shifters_combat.Wire.Seat;
 import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.game.Board;
@@ -26,6 +27,7 @@ final class Match {
             "shape_shifters_combat.bot.cedar"};
     private final Squad[] seats = new Squad[8];
     private final Map<UUID, Integer> humans = new HashMap<>();
+    final List<Promotion> promotions = new ArrayList<>();
     private final List<Battle> battles = new ArrayList<>();
     private final Battle[] current = new Battle[8];
     private final Piece[][] lineups = new Piece[8][Board.HOME];
@@ -43,7 +45,9 @@ final class Match {
         for (int i = 0; i < seats.length; i++) {
             boolean bot = i >= names.size();
             if (!bot) humans.put(ids.get(i), i);
-            seats[i] = new Squad(bot ? NAMES[i - names.size()] : names.get(i), bot, random);
+            int seat = i;
+            seats[i] = new Squad(bot ? NAMES[i - names.size()] : names.get(i), bot, random,
+                    (piece, slot) -> promotions.add(new Promotion(seat, piece, slot)));
         }
         pair();
     }
@@ -178,6 +182,8 @@ final class Match {
 
     boolean finished() { return phase == Phase.END; }
 
+    int seatOf(UUID player) { return humans.getOrDefault(player, -1); }
+
     View view(UUID player) {
         int me = humans.get(player);
         Squad s = seats[me];
@@ -197,6 +203,7 @@ final class Match {
         return new View(phase, round, (ticks + 19) / 20, me, other, echo, s.coins, s.xp,
                 s.lock, s.shop, slots, standings,
                 phase == Phase.PLAN ? Battle.preview(s) : fight == null ? List.of() : fight.view(me),
-                s.notice, s.offers, List.copyOf(s.cards), s.freeRolls);
+                s.notice, s.offers, List.copyOf(s.cards), s.freeRolls, s.shopHints(), s.saleBonus(),
+                phase == Phase.FIGHT ? s.occupiedCells() : 0);
     }
 }

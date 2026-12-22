@@ -8,6 +8,7 @@ public final class Board {
     public static final int HOME = 18;
     public static final int SIZE = 41;
     public static final int SLOTS = HOME + 8;
+    public static final int SHOP_SIZE = 5;
     public static final int MAX_LEVEL = 6;
     public static final int LIFE = 30;
     public static final int STEP_TICKS = 10;

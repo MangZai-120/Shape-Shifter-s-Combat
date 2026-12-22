@@ -12,7 +12,19 @@ public enum Card {
     SPRING,
     ROOT,
     BANISH,
-    FINISH;
+    FINISH,
+    APPRENTICE,
+    SAVINGS,
+    SALVAGE,
+    WORKSHOP,
+    VANGUARD,
+    LONGBOW,
+    RALLY,
+    BULWARK,
+    ENDURANCE,
+    MEDIC,
+    HUNTSMAN,
+    BROOD;
 
     public final String translationKey = "shape_shifters_combat.card." + name().toLowerCase(Locale.ROOT);
     public final String descriptionKey = translationKey + ".description";

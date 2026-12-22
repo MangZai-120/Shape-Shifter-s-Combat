@@ -116,6 +116,12 @@ final class Room {
         boolean changed = match.tick();
         boolean finished = match.finished();
         if (changed || finished) broadcast(null);
+        if (!match.promotions.isEmpty()) {
+            for (ServerPlayerEntity player : onlineMembers()) {
+                Wire.sendPromotions(player, id, match.seatOf(player.getUuid()), match.promotions);
+            }
+            match.promotions.clear();
+        }
         return finished;
     }
 

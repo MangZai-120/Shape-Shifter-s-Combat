@@ -46,6 +46,8 @@ final class TableScreen extends Screen {
     private static final int W = 1080, H = 608;
     private static final int BENCH_X = 229, BENCH_Y = 492, BENCH_STEP = 78, BENCH_HEIGHT = 79;
     private static final int SELL_X = 875, SELL_Y = 542, SELL_W = 176, SELL_H = 43;
+    private static final int SHOP_X = 215, SHOP_Y = 56, SHOP_W = 561, SHOP_H = 148;
+    private static final int LEFT_SELL = 29, DROP_Y = 493, DROP_H = 92;
     private record Grab(int slot, Piece piece, int x, int y) {}
     private record Hit(int x, int y, int w, int h, Runnable run) {
         boolean has(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
@@ -70,6 +72,8 @@ final class TableScreen extends Screen {
     private int mouseX, mouseY;
     private Grab grab;
     private boolean shop, help, exiting, moved, drafting;
+    private final Piece[] offers = new Piece[Board.SHOP_SIZE];
+    private boolean shopCached;
     private Card hoveredCard;
     private Piece tooltip;
     private Unit tooltipUnit;
@@ -86,9 +90,16 @@ final class TableScreen extends Screen {
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
         if (next != null) {
-            if (game == null || next.round() != game.round() || next.opponent() != game.opponent()
+            for (int i = 0; i < offers.length; i++) {
+                Form form = next.shop()[i];
+                if (form == null) offers[i] = null;
+                else if (offers[i] == null || offers[i].form() != form) offers[i] = new Piece(form, 1);
+            }
+            if (game == null || next.phase() != game.phase() || next.round() != game.round() || next.opponent() != game.opponent()
                     || !next.seats().equals(game.seats()) || next.coins() != game.coins()
-                    || next.xp() != game.xp() || !Arrays.equals(next.slots(), game.slots())) panels.invalidate();
+                    || next.xp() != game.xp() || !Arrays.equals(next.slots(), game.slots())
+                    || shopCached && (!Arrays.equals(next.shop(), game.shop())
+                    || !Arrays.equals(next.shopHints(), game.shopHints()))) panels.invalidate();
             if (game == null || game.phase() != next.phase() || game.round() != next.round()) {
                 grab = null;
                 shop = shop && next.phase() == Phase.FIGHT && next.seats().get(next.me()).rank() == 0;
@@ -114,7 +125,20 @@ final class TableScreen extends Screen {
         }
         game = next;
         lobby = state.lobby();
-        if (grab != null && (!canEdit() || !grab.piece().equals(game.slots()[grab.slot()]))) grab = null;
+        if (grab != null && (!canDrag(grab.slot()) || !grab.piece().equals(game.slots()[grab.slot()]))) grab = null;
+    }
+
+    void promote(List<Wire.Promotion> events) {
+        if (game == null) return;
+        int stars = 0;
+        for (Wire.Promotion event : events) {
+            court.upgrades.add(event, game.me());
+            if (event.seat() == game.me()) stars = Math.max(stars, event.piece().stars());
+        }
+        if (stars > 0) {
+            client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_PLAYER_LEVELUP,
+                    stars == 3 ? 1.32f : 1.75f, stars == 3 ? .52f : .36f));
+        }
     }
 
     private void sound(float pitch) {
@@ -167,13 +191,14 @@ final class TableScreen extends Screen {
 
     void renderUnits(MatrixStack m, VertexConsumerProvider.Immediate buffers) {
         if (game == null) return;
-        if (game.phase() == Phase.PLAN && (!BoardShaders.shadersEnabled() || BoardShaders.cameraPass())) {
+        if ((game.phase() == Phase.PLAN || fighting() && draggedSlot() >= Board.HOME)
+                && (!BoardShaders.shadersEnabled() || BoardShaders.cameraPass())) {
             // The world pass precedes Screen.render. Sample the current pointer before drawing the floor.
             var window = client.getWindow();
             int x = ux((int) (client.mouse.getX() * width / window.getWidth()));
             int y = uy((int) (client.mouse.getY() * height / window.getHeight()));
             int cell = placementCell(hoveredCell(x, y, Board.SIZE));
-            Court.drawGrid(m, buffers, cell, previewRange(cell));
+            Court.drawGrid(m, buffers, cell, previewRange(cell), fighting() ? game.nextBoard() : 0);
         }
         long now = Util.getMeasuringTimeMs();
         court.renderWorld(m, buffers, game, previous, progress(now), animationTime(now), draggedSlot());
@@ -470,7 +495,7 @@ final class TableScreen extends Screen {
         });
     }
 
-    // In 1.20.1 managed DrawContext batching keeps the combat bars in one GUI buffer.
+    // Keep floating labels separate from the cached interface and the unit bar atlas.
     @SuppressWarnings("deprecation")
     private void drawGame(DrawContext c) {
         Seat self = game.seats().get(game.me());
@@ -481,7 +506,7 @@ final class TableScreen extends Screen {
         int hover = hoveredCell(mouseX, mouseY, Board.SIZE);
         int range = previewRange(placementCell(hover));
         c.draw(() -> court.drawLabels(c, game, previous, progress, draggedSlot(), animationTime(now)));
-        if (!shop && !drafting && grab == null) {
+        if (!drafting && grab == null && !overShop(mouseX, mouseY)) {
             for (Unit u : game.units()) {
                 if (u.cell() != hover || u.hp() <= 0) continue;
                 tooltip = u.piece();
@@ -489,8 +514,13 @@ final class TableScreen extends Screen {
                 break;
             }
         }
+        boolean showShop = shop && canShop() && !drafting;
+        if (showShop != shopCached) {
+            shopCached = showShop;
+            panels.invalidate();
+        }
         panels.draw(c, () -> drawPanels(c));
-        Vanilla.item(c, Items.ENCHANTED_BOOK, 28, 81, 28);
+        if (!shopCached || !fighting()) Vanilla.item(c, Items.ENCHANTED_BOOK, 28, 81, 28);
         for (int i = 0; i < bondOrder.size(); i++) {
             int y = 115 + 33 * i;
             if (!over(23, y, 174, 31)) continue;
@@ -520,7 +550,7 @@ final class TableScreen extends Screen {
             Vanilla.item(c, cardIcon(card), x + 3, 17, 25);
             if (hot) hoveredCard = card;
         }
-        if (range > 0) {
+        if (range > 0 && !shop) {
             c.fill(440, 65, 640, 94, 0xdb13242e);
             centerFit(c, I18n.translate("shape_shifters_combat.hud.range", I18n.translate(grab.piece().form().reach.translationKey), range),
                     540, 73, 190, 1.62f, 0x9bf6ff);
@@ -528,7 +558,8 @@ final class TableScreen extends Screen {
             c.fill(442, 67, 638, 92, 0xab171311);
             centerFit(c, I18n.translate("shape_shifters_combat.hud.hidden"), 540, 73, 185, 1.65f, 0xffedb1);
         }
-        dock(c, plan, active);
+        dock(c, plan, active, now);
+        court.upgrades.draw(c, now, time);
         if (self.rank() > 0 || game.phase() == Phase.END) {
             controls.clear();
             tooltip = null;
@@ -544,17 +575,24 @@ final class TableScreen extends Screen {
             });
         } else if (drafting && active) {
             drawDraft(c);
-        } else if (shop && canShop()) {
-            c.getMatrices().translate(0, 0, 170);
-            tooltip = null;
-            drawShop(c);
-        } else if (draggedSlot() >= 0) {
-            tooltip = null;
-            c.getMatrices().translate(0, 0, 150);
-            boolean selling = inSale(mouseX, mouseY);
-            int previewX = selling ? SELL_X + SELL_W / 2 : mouseX;
-            int previewY = selling ? SELL_Y - 13 : mouseY + 17;
-            CombatModels.preview(c, grab.piece().form(), previewX, previewY, selling ? 33 : 64, -25, time);
+        } else {
+            if (showShop) {
+                c.getMatrices().push();
+                c.getMatrices().translate(0, 0, 170);
+                drawShop(c, range);
+                c.getMatrices().pop();
+            }
+            if (draggedSlot() >= 0) {
+                tooltip = null;
+                hoveredBond = null;
+                hoveredCard = null;
+                c.getMatrices().translate(0, 0, 190);
+                boolean selling = inSale(mouseX, mouseY);
+                int sx = mouseX < W / 2 ? LEFT_SELL : SELL_X;
+                int previewX = selling ? sx + SELL_W / 2 : mouseX;
+                int previewY = selling ? SELL_Y - 5 : mouseY + 17;
+                CombatModels.preview(c, grab.piece().form(), previewX, previewY, selling ? 34 : 64, -25, time);
+            }
         }
     }
 
@@ -582,6 +620,18 @@ final class TableScreen extends Screen {
             case ROOT -> Items.MANGROVE_ROOTS;
             case BANISH -> Items.TOTEM_OF_UNDYING;
             case FINISH -> Items.SPECTRAL_ARROW;
+            case APPRENTICE -> Items.EXPERIENCE_BOTTLE;
+            case SAVINGS -> Items.GOLD_BLOCK;
+            case SALVAGE -> Items.GRINDSTONE;
+            case WORKSHOP -> Items.ANVIL;
+            case VANGUARD -> Items.IRON_CHESTPLATE;
+            case LONGBOW -> Items.BOW;
+            case RALLY -> Items.GLISTERING_MELON_SLICE;
+            case BULWARK -> Items.DIAMOND_CHESTPLATE;
+            case ENDURANCE -> Items.CLOCK;
+            case MEDIC -> Items.GHAST_TEAR;
+            case HUNTSMAN -> Items.CROSSBOW;
+            case BROOD -> Items.BONE;
         };
     }
 
@@ -633,6 +683,7 @@ final class TableScreen extends Screen {
         })).toList();
         int y = 116;
         for (int i : order) {
+            court.upgrades.row(i, y);
             Seat s = game.seats().get(i);
             boolean self = i == game.me(), other = i == game.opponent();
             int color = self ? 0xafff83 : other ? 0xffb090 : s.hp() <= 0 ? 0xababab : 0xffffff;
@@ -669,6 +720,7 @@ final class TableScreen extends Screen {
     }
 
     private void drawPanels(DrawContext c) {
+        if (shopCached && !fighting()) shopBackground(c);
         panel(c, 344, 5, 392, 45);
         fit(c, I18n.translate("shape_shifters_combat.hud.round", game.round()), 391, 20, 99, 1.77f, INK);
         Vanilla.slot(c, 495, 13, 110, 29, 0x353535);
@@ -681,7 +733,10 @@ final class TableScreen extends Screen {
                     seatName(game.seats().get(game.opponent()))), 888, 26, 161, 1.63f, RED);
         }
         standings(c);
-        bonds(c);
+        if (shopCached && fighting()) {
+            bondOrder = List.of();
+            battleShopBackground(c);
+        } else bonds(c);
         int deployed = 0;
         for (int i = 0; i < Board.HOME; i++) if (game.slots()[i] != null) deployed++;
         int level = game.seats().get(game.me()).level();
@@ -700,9 +755,9 @@ final class TableScreen extends Screen {
         }
     }
 
-    private void dock(DrawContext c, boolean plan, boolean active) {
+    private void dock(DrawContext c, boolean plan, boolean active, long now) {
         int level = game.seats().get(game.me()).level();
-        button(c, 29, 545, 173, 38, Items.EXPERIENCE_BOTTLE, I18n.translate("shape_shifters_combat.hud.buy_xp"), Items.GOLD_INGOT, SURFACE,
+        if (draggedSlot() < 0) button(c, 29, 545, 173, 38, Items.EXPERIENCE_BOTTLE, I18n.translate("shape_shifters_combat.hud.buy_xp"), Items.GOLD_INGOT, SURFACE,
                 canShop() && level < Board.MAX_LEVEL ? () -> send("level") : null);
         for (int i = Board.HOME; i < Board.SLOTS; i++) {
             int x = BENCH_X + (i - Board.HOME) * BENCH_STEP;
@@ -710,7 +765,10 @@ final class TableScreen extends Screen {
             boolean hot = over(x, BENCH_Y, 75, BENCH_HEIGHT);
             if (hot || i == draggedSlot()) Vanilla.slot(c, x, BENCH_Y, 75, BENCH_HEIGHT, i == draggedSlot() ? 0x6888a1 : 0xb5b5b5);
             if (p != null && i != draggedSlot()) {
-                CombatModels.preview(c, p.form(), x + 37, 544, 43, -27, time + i * .34f);
+                float progress = court.upgrades.progress(i, p, now);
+                float pop = UpgradeEffects.bounce(progress);
+                CombatModels.preview(c, p.form(), x + 37, 544 - 6 * pop, 43 + 7 * pop, -27, time + i * .34f);
+                UpgradeEffects.glints(c, x + 37, 529, progress, p.stars());
                 if (hot && grab == null) {
                     tooltip = p;
                     tooltipUnit = null;
@@ -722,23 +780,26 @@ final class TableScreen extends Screen {
         }
         c.draw();
         boolean dragging = draggedSlot() >= 0;
-        boolean selling = dragging && inSale(mouseX, mouseY);
-        if (selling) Vanilla.slot(c, SELL_X, 493, SELL_W, 42, 0x757575);
-        else button(c, 875, 493, 176, 42, Items.CHEST,
-                I18n.translate(shop ? "shape_shifters_combat.hud.hide_shop" : "shape_shifters_combat.hud.shop"),
-                GOLD, canShop() ? () -> shop = !shop : null);
+        if (dragging) {
+            dropZone(c, LEFT_SELL);
+            dropZone(c, SELL_X);
+        } else {
+            button(c, 875, 493, 176, 42, Items.CHEST,
+                    I18n.translate(shop ? "shape_shifters_combat.hud.hide_shop" : "shape_shifters_combat.hud.shop"),
+                    GOLD, canShop() ? () -> shop = !shop : null);
+            Vanilla.slot(c, SELL_X, SELL_Y, SELL_W, SELL_H, 0x555555);
+            Vanilla.item(c, Items.GOLD_INGOT, SELL_X + 9, SELL_Y + 8, 27);
+            centerFit(c, I18n.translate(fighting() ? "shape_shifters_combat.hud.bench_sell" : "shape_shifters_combat.hud.drop"),
+                    SELL_X + 103, SELL_Y + 14, 125, 1.68f, canShop() ? 0xffffff : 0xbdbdbd);
+        }
         boolean choose = active && !game.offers().isEmpty();
         String action = choose ? "shape_shifters_combat.hud.choose" : !plan ? "shape_shifters_combat.hud.auto"
                 : active ? "shape_shifters_combat.hud.ready" : "shape_shifters_combat.hud.unready";
         button(c, 867, 418, 187, 47, choose ? Items.BOOK : Items.DIAMOND_SWORD,
                 I18n.translate(action), MINT, plan ? this::ready : null);
-        Vanilla.slot(c, SELL_X, SELL_Y, SELL_W, SELL_H, selling ? 0x9e3729 : dragging ? 0x755735 : 0x555555);
-        Vanilla.item(c, Items.GOLD_INGOT, SELL_X + 9, SELL_Y + 8, 27);
-        String sale = dragging ? I18n.translate(selling ? "shape_shifters_combat.hud.release" : "shape_shifters_combat.hud.sell", grab.piece().value())
-                : fighting() ? I18n.translate("shape_shifters_combat.hud.planning_only") : I18n.translate("shape_shifters_combat.hud.drop");
-        centerFit(c, sale, SELL_X + 103, SELL_Y + 14, 125, 1.68f, dragging ? 0xffec85 : active ? 0xffffff : 0xbdbdbd);
         String notice = game.notice().getString();
-        String msg = dragging ? I18n.translate("shape_shifters_combat.hud.drag", I18n.translate(grab.piece().form().translationKey))
+        String msg = dragging ? I18n.translate(fighting() ? "shape_shifters_combat.hud.drag_next" : "shape_shifters_combat.hud.drag",
+                I18n.translate(grab.piece().form().translationKey))
                 : !notice.isBlank() ? notice : fighting() ? I18n.translate("shape_shifters_combat.hud.buy_hint")
                 : !plan ? "" : !active ? I18n.translate("shape_shifters_combat.hud.waiting")
                 : game.units().isEmpty() ? I18n.translate("shape_shifters_combat.hud.deploy_hint")
@@ -750,50 +811,206 @@ final class TableScreen extends Screen {
         }
     }
 
-    private void drawShop(DrawContext c) {
-        panel(c, 216, 200, 628, 277);
+    private void dropZone(DrawContext c, int x) {
+        boolean hot = over(x, DROP_Y, SELL_W, DROP_H);
+        Vanilla.slot(c, x, DROP_Y, SELL_W, DROP_H, hot ? 0x9d372b : 0x714336);
+        if (!hot) Vanilla.item(c, Items.GOLD_INGOT, x + 72, DROP_Y + 12, 32);
+        int price = grab.piece().value() + game.saleBonus();
+        String label = I18n.translate(hot ? "shape_shifters_combat.hud.release" : "shape_shifters_combat.hud.sell", price);
+        centerFit(c, label, x + SELL_W / 2, DROP_Y + 57, SELL_W - 16, 1.85f, hot ? 0xffff90 : 0xffecd6);
+    }
+
+    // Prices, ownership, probabilities and labels reuse the existing panel framebuffer.
+    private void shopBackground(DrawContext c) {
+        panel(c, SHOP_X, SHOP_Y, SHOP_W, SHOP_H);
         int level = game.seats().get(game.me()).level();
-        Vanilla.slot(c, 229, 212, 601, 30, 0x383838);
-        fit(c, I18n.translate("shape_shifters_combat.shop.odds", level), 242, 220, 122, 1.58f, 0xffffff);
+        Vanilla.slot(c, 225, 65, 309, 28, 0x353535);
+        fit(c, I18n.translate("shape_shifters_combat.hud.level", level), 232, 74, 40, 1.35f, 0xffffff);
         for (int tier = 1; tier <= 4; tier++) {
-            int x = 374 + (tier - 1) * 114;
-            fit(c, I18n.translate("shape_shifters_combat.shop.chance", tier, Board.shopChance(level, tier)), x, 220, 105, 1.57f, COST[tier]);
+            int x = 278 + (tier - 1) * 64;
+            fit(c, I18n.translate("shape_shifters_combat.shop.chance", tier, Board.shopChance(level, tier)),
+                    x, 74, 60, 1.26f, COST[tier]);
         }
-        Vanilla.item(c, Items.CHEST, 232, 250, 35);
-        left(c, I18n.translate("shape_shifters_combat.hud.shop"), 275, 259, 2.03f, INK);
-        Vanilla.item(c, Items.GOLD_INGOT, 381, 251, 30);
-        left(c, "" + game.coins(), 421, 259, 1.85f, GOLD);
-        button(c, 475, 250, 133, 35, Items.TRIPWIRE_HOOK, game.lock() ? I18n.translate("shape_shifters_combat.shop.unlock") : I18n.translate("shape_shifters_combat.shop.lock"),
+        boolean space = false;
+        for (int i = Board.HOME; i < Board.SLOTS; i++) {
+            if (game.slots()[i] == null) { space = true; break; }
+        }
+        for (int i = 0; i < offers.length; i++) drawOffer(c, i, space);
+    }
+
+    private void drawShop(DrawContext c, int range) {
+        if (fighting()) {
+            drawBattleShop(c, range);
+            return;
+        }
+        if (range > 0) {
+            c.fill(227, 67, 532, 91, 0xff353535);
+            String reach = I18n.translate(grab.piece().form().reach.translationKey);
+            centerFit(c, I18n.translate("shape_shifters_combat.hud.range", reach, range), 380, 73, 293, 1.65f, 0x9bf6ff);
+        }
+        button(c, 539, 64, 89, 30, Items.TRIPWIRE_HOOK,
+                I18n.translate(game.lock() ? "shape_shifters_combat.shop.unlock" : "shape_shifters_combat.shop.lock"),
                 game.lock() ? MINT : SURFACE, () -> send("lock"));
         if (game.freeRolls() > 0) {
-            button(c, 613, 250, 126, 35, Items.COMPASS, I18n.translate("shape_shifters_combat.shop.free", game.freeRolls()), MINT, () -> send("roll"));
+            button(c, 632, 64, 104, 30, Items.COMPASS, I18n.translate("shape_shifters_combat.shop.free", game.freeRolls()),
+                    MINT, () -> send("roll"));
         } else {
-            button(c, 613, 250, 126, 35, Items.COMPASS, I18n.translate("shape_shifters_combat.shop.roll"), Items.GOLD_INGOT, GOLD, () -> send("roll"));
+            button(c, 632, 64, 104, 30, null, I18n.translate("shape_shifters_combat.shop.roll"), Items.GOLD_INGOT, GOLD,
+                    () -> send("roll"));
         }
-        button(c, 744, 250, 84, 35, I18n.translate("shape_shifters_combat.shop.hide"), SURFACE, () -> shop = false);
-        for (int i = 0; i < game.shop().length; i++) {
-            int x = 229 + i * 122;
-            Form form = game.shop()[i];
-            boolean hot = over(x, 296, 114, 166);
-            Vanilla.slot(c, x, 296, 114, 166, form == null ? 0x707070 : hot ? 0x686868 : 0x464646);
-            if (form == null) {
-                center(c, I18n.translate("shape_shifters_combat.shop.sold"), x + 57, 369, 1.67f, 0xd3d3d3);
-                continue;
+        button(c, 739, 64, 28, 30, "×", SURFACE, () -> shop = false);
+        for (int i = 0; i < offers.length; i++) {
+            Piece offer = offers[i];
+            if (offer == null) continue;
+            int x = 225 + i * 109;
+            boolean hot = grab == null && over(x, 98, 105, 97);
+            if (hot) {
+                c.drawBorder(x + 1, 99, 103, 95, 0xffffffcd);
+                tooltip = offer;
+                tooltipUnit = null;
             }
-            c.fill(x + 2, 298, x + 112, 302, 0xff000000 | COST[form.price]);
-            centerFit(c, I18n.translate(form.translationKey), x + 57, 305, 106, 1.5f, COST[form.price]);
-            centerFit(c, I18n.translate(form.reach.translationKey), x + 57, 321, 106, 1.19f, 0xffeeaa);
-            CombatModels.preview(c, form, x + 57, 392, 54, hot ? time * 53 : -29, time + i * .4f);
-            centerFit(c, I18n.translate(form.clan.translationKey) + " · " + I18n.translate(form.role.translationKey),
-                    x + 57, 401, 106, 1.36f, 0xffffff);
-            int slot = i;
-            Vanilla.button(c, x + 4, 423, 106, 35, hot, game.coins() >= form.price);
-            Vanilla.item(c, Items.GOLD_INGOT, x + 16, 427, 25);
-            center(c, I18n.translate("shape_shifters_combat.shop.price", form.price), x + 72, 434, 1.53f, game.coins() < form.price ? 0xff9f92 : 0xffff82);
-            controls.add(new Hit(x, 296, 114, 166, () -> send("buy", slot, form.ordinal(), "")));
-            if (hot) tooltip = new Piece(form, 1);
+            CombatModels.preview(c, offer.form(), x + 26, 162, 38, hot ? time * 53 : -29, time + i * .4f);
+            buyControl(x, 98, 105, 97, i, offer);
         }
         c.draw();
+    }
+
+    private void buyControl(int x, int y, int width, int height, int index, Piece offer) {
+        controls.add(new Hit(x, y, width, height, () -> send("buy", index, offer.form().ordinal(), "")));
+    }
+
+    // During a fight either team can occupy the top rows. Dock over the bonds instead.
+    private void battleShopBackground(DrawContext c) {
+        panel(c, 14, 71, 194, 326);
+        int level = game.seats().get(game.me()).level();
+        Vanilla.slot(c, 23, 111, 176, 23, 0x353535);
+        for (int tier = 1; tier <= 4; tier++) {
+            centerFit(c, Board.shopChance(level, tier) + "%", 45 + (tier - 1) * 44, 117, 40, 1.3f, COST[tier]);
+        }
+        for (int i = 0; i < offers.length; i++) {
+            int y = 138 + i * 50;
+            Piece p = offers[i];
+            Vanilla.slot(c, 23, y, 176, 48, p == null ? 0x656565 : 0x373737);
+            if (p == null) {
+                center(c, I18n.translate("shape_shifters_combat.shop.sold"), 111, y + 17, 1.48f, 0xdddddd);
+                continue;
+            }
+            Form form = p.form();
+            fit(c, I18n.translate(form.translationKey), 69, y + 7, 85, 1.43f, COST[form.price]);
+            Vanilla.item(c, Items.GOLD_INGOT, 157, y + 5, 18);
+            left(c, Integer.toString(form.price), 180, y + 8, 1.35f, game.coins() >= form.price ? 0xffff81 : 0xff9183);
+            int hint = game.shopHints()[i];
+            String bonds = I18n.translate(form.clan.translationKey) + " · " + I18n.translate(form.role.translationKey);
+            fit(c, bonds, 69, y + 28, hint > 0 ? 68 : 120, 1.2f, 0xeeeeee);
+            if (hint > 0) {
+                centerFit(c, offerBadge(hint), 168, y + 28, 51, 1.28f, offerAccent(hint));
+                if (hint > 1) c.drawBorder(23, y, 176, 48, 0xff000000 | offerAccent(hint));
+            }
+        }
+    }
+
+    private void drawBattleShop(DrawContext c, int range) {
+        button(c, 23, 80, 62, 28, I18n.translate(game.lock() ? "shape_shifters_combat.shop.unlock" : "shape_shifters_combat.shop.lock"),
+                game.lock() ? MINT : SURFACE, () -> send("lock"));
+        boolean free = game.freeRolls() > 0;
+        String roll = free ? I18n.translate("shape_shifters_combat.shop.free", game.freeRolls())
+                : I18n.translate("shape_shifters_combat.shop.roll");
+        button(c, 88, 80, 80, 28, null, roll, free ? null : Items.GOLD_INGOT, free ? MINT : GOLD, () -> send("roll"));
+        button(c, 171, 80, 28, 28, "×", SURFACE, () -> shop = false);
+        if (range > 0) {
+            c.fill(25, 113, 197, 132, 0xff353535);
+            String reach = I18n.translate(grab.piece().form().reach.translationKey);
+            centerFit(c, I18n.translate("shape_shifters_combat.hud.range", reach, range), 111, 117, 164, 1.3f, 0x9bf6ff);
+        }
+        for (int i = 0; i < offers.length; i++) {
+            Piece offer = offers[i];
+            if (offer == null) continue;
+            int y = 138 + i * 50;
+            boolean hot = grab == null && over(23, y, 176, 48);
+            if (hot) {
+                c.drawBorder(24, y + 1, 174, 46, 0xffffffcd);
+                tooltip = offer;
+                tooltipUnit = null;
+            }
+            CombatModels.preview(c, offer.form(), 46, y + 42, 34, hot ? time * 53 : -29, time + i * .4f);
+            buyControl(23, y, 176, 48, i, offer);
+        }
+        c.draw();
+    }
+
+    private static String offerBadge(int hint) {
+        return hint > 1 ? I18n.translate("shape_shifters_combat.shop.promote", hint)
+                : I18n.translate("shape_shifters_combat.shop.owned");
+    }
+
+    private static int offerAccent(int hint) {
+        return hint == 3 ? 0xffd34e : hint == 2 ? 0x78edff : 0xaaff93;
+    }
+
+    private void drawOffer(DrawContext c, int index, boolean space) {
+        int x = 225 + index * 109;
+        Piece offer = offers[index];
+        Vanilla.slot(c, x, 98, 105, 97, offer == null ? 0x656565 : 0x373737);
+        if (offer == null) {
+            center(c, I18n.translate("shape_shifters_combat.shop.sold"), x + 52, 141, 1.55f, 0xd3d3d3);
+            return;
+        }
+        Form form = offer.form();
+        int hint = game.shopHints()[index];
+        boolean merge = hint >= 2;
+        boolean affordable = game.coins() >= form.price;
+        boolean fits = space || merge;
+        int accent = offerAccent(hint);
+        c.fill(x + 2, 100, x + 103, 103, 0xff000000 | COST[form.price]);
+        centerFit(c, I18n.translate(form.translationKey), x + 52, 106, 96, 1.36f, COST[form.price]);
+        centerFit(c, I18n.translate(form.reach.translationKey), x + 75, 122, 49, 1.16f, 0xffefb8);
+        centerFit(c, I18n.translate(form.clan.translationKey), x + 75, 137, 49, 1.18f, form.clan.color);
+        centerFit(c, I18n.translate(form.role.translationKey), x + 75, 151, 49, 1.18f, form.role.color);
+        Vanilla.button(c, x + 4, 166, 97, 25, false, affordable && fits);
+        int coinX = hint > 0 ? 7 : 30;
+        Vanilla.item(c, Items.GOLD_INGOT, x + coinX, 168, 20);
+        left(c, Integer.toString(form.price), x + coinX + 22, 173, 1.46f, affordable ? 0xffff81 : 0xff9183);
+        if (hint > 0) {
+            String badge = offerBadge(hint);
+            c.fill(x + 43, 169, x + 98, 188, 0xff2c3031);
+            centerFit(c, badge, x + 70, 173, 51, 1.36f, accent);
+            if (merge) c.drawBorder(x, 98, 105, 97, 0xff000000 | accent);
+        }
+    }
+
+    // The tooltip uses the opposite sidebar in battle, leaving player portraits visible.
+    private void shopTip(DrawContext c, Form form, boolean showBind, boolean showMark) {
+        int x = 26, width = 170;
+        c.fill(14, 71, 208, 397, 0xff1c1424);
+        c.drawBorder(16, 73, 190, 322, 0xff684499);
+        centerFit(c, I18n.translate(form.translationKey), 111, 86, width, 1.85f, COST[form.price]);
+        centerFit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(),
+                I18n.translate(form.reach.translationKey), form.range), 111, 111, width, 1.25f, 0xffffff);
+        c.fill(x, 133, x + width, 134, 0xff6c587b);
+        int goal = tooltipUnit == null ? form.charge() : tooltipUnit.goal();
+        String name = I18n.translate(form.skill.translationKey);
+        fit(c, goal == 0 ? name : I18n.translate("shape_shifters_combat.unit.charge", name, goal),
+                x, 146, width, 1.46f, 0xffda65);
+        wrapped(c, I18n.translate(form.skill.descriptionKey), x, 164, width, 81, 1.36f, 0xffedb2, false);
+        if (form.summon()) {
+            wrapped(c, I18n.translate("shape_shifters_combat.unit.excluded"), x, 251, width, 54, 1.33f, 0xc3c3c3, false);
+        } else {
+            shopBond(c, form.clan, 250);
+            shopBond(c, form.role, 301);
+        }
+        if (showBind) {
+            boolean rooted = tooltipUnit.stun() > 0;
+            int ticks = rooted ? tooltipUnit.stun() * Board.STEP_TICKS : tooltipUnit.bindLockTicks();
+            fit(c, I18n.translate(rooted ? "shape_shifters_combat.unit.rooted" : "shape_shifters_combat.unit.root_protection", ticks / 20f),
+                    x, 354, width, 1.26f, 0x97e4ff);
+        }
+        if (showMark) fit(c, I18n.translate("shape_shifters_combat.unit.exposed", tooltipUnit.markedTicks() / 20f),
+                x, 373, width, 1.26f, 0xff9481);
+    }
+
+    private void shopBond(DrawContext c, Bond bond, int top) {
+        fit(c, I18n.translate(bond.translationKey), 26, top, 170, 1.3f, bond.color);
+        wrapped(c, I18n.translate(bond.descriptionKey), 26, top + 14, 170, 34, 1.25f, 0xd4ccdb, false);
     }
 
     private void drawBondTip(DrawContext c, Bond bond) {
@@ -861,7 +1078,16 @@ final class TableScreen extends Screen {
         int height = 166 + (showBind ? 24 : 0) + (showMark ? 24 : 0);
         int x = Math.max(10, Math.min(674, mouseX - 185));
         int y = mouseY > Math.max(210, height + 18) ? mouseY - height - 18 : mouseY + 29;
-        if (shop) y = 24;
+        if (shop && canShop()) {
+            c.getMatrices().push();
+            if (fighting()) {
+                c.getMatrices().translate(884, 0, 0);
+                c.getMatrices().scale(.87f, 1, 1);
+            }
+            shopTip(c, f, showBind, showMark);
+            c.getMatrices().pop();
+            return;
+        }
         c.fill(x, y, x + 396, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
         fit(c, I18n.translate("shape_shifters_combat.unit.name", I18n.translate(f.translationKey), tooltip.stars()),
@@ -929,7 +1155,7 @@ final class TableScreen extends Screen {
     }
 
     private int placementCell(int hover) {
-        if (!canEdit() || shop || drafting || help || exiting) return -1;
+        if ((!canEdit() && !(fighting() && draggedSlot() >= Board.HOME)) || drafting || help || exiting) return -1;
         int cell = grab != null && !moved ? grab.slot() : hover;
         return cell < Board.HOME ? cell : -1;
     }
@@ -958,7 +1184,18 @@ final class TableScreen extends Screen {
     }
 
     private static boolean inSale(int x, int y) {
-        return x >= SELL_X && x < SELL_X + SELL_W && y >= SELL_Y && y < SELL_Y + SELL_H;
+        return y >= DROP_Y && y < DROP_Y + DROP_H &&
+                ((x >= SELL_X && x < SELL_X + SELL_W) || (x >= LEFT_SELL && x < LEFT_SELL + SELL_W));
+    }
+
+    private boolean overShop(int x, int y) {
+        if (!shop || !canShop()) return false;
+        if (fighting()) return x >= 14 && x < 208 && y >= 71 && y < 397;
+        return x >= SHOP_X && x < SHOP_X + SHOP_W && y >= SHOP_Y && y < SHOP_Y + SHOP_H;
+    }
+
+    private boolean canDrag(int slot) {
+        return canEdit() || slot >= Board.HOME && fighting() && canShop();
     }
 
     private boolean canEdit() {
@@ -1019,14 +1256,9 @@ final class TableScreen extends Screen {
             }
         }
         if (lobby != null || exiting || help || drafting) return true;
-        if (shop && y < 480) {
-            if (x < 216 || x >= 844 || y < 200 || y >= 477) shop = false;
-            return true;
-        }
-        if (!canEdit()) return true;
-        if (button != 0) return true;
+        if (overShop(x, y) || button != 0 || game == null) return true;
         int at = slot(x, y);
-        if (at >= 0 && game.slots()[at] != null) {
+        if (at >= 0 && canDrag(at) && game.slots()[at] != null) {
             grab = new Grab(at, game.slots()[at], x, y);
             moved = false;
         }
@@ -1037,7 +1269,6 @@ final class TableScreen extends Screen {
         if (button == 0 && grab != null && !moved
                 && Math.hypot(ux(mx) - grab.x(), uy(my) - grab.y()) >= 4) {
             moved = true;
-            shop = false;
         }
         return true;
     }
@@ -1048,12 +1279,12 @@ final class TableScreen extends Screen {
         int x = ux(mx), y = uy(my);
         int to = slot(x, y);
         grab = null;
-        if (!moved || !canEdit() || !held.piece().equals(game.slots()[held.slot()])) return true;
+        if (!moved || !canDrag(held.slot()) || !held.piece().equals(game.slots()[held.slot()])) return true;
         if (inSale(x, y)) {
             send("sell", held.slot(), held.piece().form().ordinal() * 4 + held.piece().stars(), "");
             sound(.9f);
-        } else if (to >= 0 && to != held.slot()) {
-            send("move", held.slot(), to, "");
+        } else if (to >= 0 && to != held.slot() && (!fighting() || to < Board.HOME)) {
+            send(fighting() ? "reserve" : "move", held.slot(), to, "");
             sound(1.2f);
         }
         return true;
@@ -1081,8 +1312,8 @@ final class TableScreen extends Screen {
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (exiting || help) exiting = help = false;
             else if (drafting) drafting = false;
-            else if (shop) shop = false;
             else if (grab != null) grab = null;
+            else if (shop) shop = false;
             else close();
             return true;
         }
