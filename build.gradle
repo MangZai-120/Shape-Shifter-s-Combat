@@ -6,8 +6,10 @@ group = 'net.jackcooper'
 version = project.mod_version
 
 loom {
+    accessWidenerPath = file('src/main/resources/shape_shifters_combat.accesswidener')
+
     mixin {
-        add sourceSets.main, 'shifter_tactics.refmap.json'
+        add sourceSets.main, 'shape_shifters_combat.refmap.json'
     }
 }
 

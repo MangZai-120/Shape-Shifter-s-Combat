@@ -1,16 +1,18 @@
 {
   "schemaVersion": 1,
-  "id": "shifter_tactics",
+  "id": "shape_shifters_combat",
   "version": "${version}",
   "name": "Shape Shifter's Combat",
+  "icon": "assets/shape_shifters_combat/icon.png",
   "description": "Build a team of Shifters and challenge the Phantom Spade Master or your friends in an eight-player auto battler.",
   "environment": "*",
+  "accessWidener": "shape_shifters_combat.accesswidener",
   "mixins": [
-    { "config": "shifter_tactics.client.mixins.json", "environment": "client" }
+    { "config": "shape_shifters_combat.mixins.json", "environment": "client" }
   ],
   "entrypoints": {
-    "main": ["net.jackcooper.tactics.ShifterTactics"],
-    "client": ["net.jackcooper.tactics.client.TacticsClient"]
+    "main": ["net.jackcooper.shape_shifters_combat.ShapeShiftersCombat"],
+    "client": ["net.jackcooper.shape_shifters_combat.client.ShapeShiftersCombatClient"]
   },
   "depends": {
     "fabricloader": ">=0.16.10",

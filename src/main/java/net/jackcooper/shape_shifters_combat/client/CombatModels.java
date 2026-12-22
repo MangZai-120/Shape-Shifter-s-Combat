@@ -1,0 +1,164 @@
+package net.jackcooper.shape_shifters_combat.client;
+
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
+import net.jackcooper.shape_shifters_combat.game.Form;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.model.Dilation;
+import net.minecraft.client.model.ModelPart;
+import net.minecraft.client.render.LightmapTextureManager;
+import net.minecraft.client.render.OverlayTexture;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexConsumerProvider;
+import net.minecraft.client.render.entity.model.PlayerEntityModel;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.math.RotationAxis;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import software.bernie.geckolib.cache.object.GeoBone;
+import software.bernie.geckolib.loading.FileLoader;
+import software.bernie.geckolib.loading.object.BakedModelFactory;
+import software.bernie.geckolib.loading.object.GeometryTree;
+
+final class CombatModels {
+    private static final Identifier SKIN = new Identifier("shape-shifter-curse", "textures/entity/base_player/ssc_base_skin.png");
+    private static final Matrix4f FLIP = new Matrix4f().scaling(1, -1, 1);
+    private static final int LIGHT = LightmapTextureManager.MAX_LIGHT_COORDINATE;
+    private static final Map<Form, CombatModels> MODELS = new EnumMap<>(Form.class);
+    private final FormAssets assets;
+    private final FormMesh mesh;
+    private final Map<String, GeoBone> bones = new HashMap<>();
+    private final FormMotion motion;
+    private final BlockbenchMotion blockbench;
+    private final ModelPart player;
+    private final Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+    private final Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+    private final float height, centerZ;
+    private int light;
+
+    static void register() {
+        FallenBow.register();
+    }
+
+    static void clear() {
+        MODELS.clear();
+        FormMotion.clear();
+    }
+
+    static void preview(DrawContext ctx, Form form, float x, float y, float size, float yaw, float time) {
+        var m = ctx.getMatrices();
+        m.push();
+        m.translate(x, y, 95 + y * .12f);
+        m.multiplyPositionMatrix(FLIP);
+        m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(14));
+        draw(m, ctx.getVertexConsumers(), form, size, yaw, time, 0, 0, -1, false, 0, LIGHT);
+        m.pop();
+    }
+
+    static void draw(MatrixStack m, VertexConsumerProvider buffers, Form form, float size, float yaw,
+                     float time, float stride, float moving, float strike, boolean skill, float hurt, int light) {
+        if (form == Form.WOLF_PUP || form == Form.VEX) {
+            SummonModels.draw(m, buffers, form, size, yaw, time, stride, moving, strike, skill, hurt, light);
+            return;
+        }
+        CombatModels rig = MODELS.computeIfAbsent(form, CombatModels::new);
+        rig.light = light;
+        m.push();
+        float scale = size / rig.height;
+        m.scale(scale, scale, scale);
+        m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
+        m.translate(0, -rig.min.y, -rig.centerZ);
+        rig.pose(m, time, stride, moving, strike, skill, hurt);
+        int overlay = hurt > .3f ? OverlayTexture.getUv(0, true) : OverlayTexture.DEFAULT_UV;
+        if (rig.player != null) {
+            rig.skin(m, buffers, SKIN, overlay);
+            rig.skin(m, buffers, rig.assets.overlay(), overlay);
+            rig.skin(m, buffers, rig.assets.emissiveOverlay(), overlay);
+            if (form == Form.FALLEN) {
+                FallenBow.draw(m, buffers, rig.player.getChild("left_arm"), strike, skill, light);
+            }
+        }
+        rig.mesh.pose(m);
+        rig.mesh.draw(buffers.getBuffer(RenderLayer.getEntityCutoutNoCull(rig.assets.texture())), overlay, light, false);
+        if (rig.assets.glow() != null) {
+            rig.mesh.draw(buffers.getBuffer(RenderLayer.getEntityTranslucentEmissive(rig.assets.glow())), overlay, LIGHT, true);
+        }
+        m.pop();
+    }
+
+    private CombatModels(Form form) {
+        var resources = MinecraftClient.getInstance().getResourceManager();
+        assets = FormAssets.load(resources, form);
+        // GeckoLib's global baked model belongs to the real players. Use a private mutable rig
+        // for the board, and restore the bind pose before drawing each copy of the form.
+        var tree = GeometryTree.fromModel(FileLoader.loadModelFile(assets.model(), resources));
+        var model = BakedModelFactory.getForNamespace(assets.model().getNamespace()).constructGeoModel(tree);
+        model.topLevelBones().forEach(this::index);
+        mesh = new FormMesh(model, resources, assets.glow());
+        player = form == Form.ALLAY || form == Form.CRYSTAL || form == Form.FALLEN
+                ? PlayerEntityModel.getTexturedModelData(Dilation.NONE, false).getRoot().createPart(64, 64) : null;
+        blockbench = assets.animations() == null ? null : new BlockbenchMotion(form, resources, assets.animations(), bones);
+        motion = blockbench == null ? new FormMotion(form, assets, bones) : null;
+        // Measure the standing pose once. Re-fitting on every render would cancel breathing and jumps.
+        MatrixStack standing = new MatrixStack();
+        pose(standing, 0, 0, 0, -1, false, 0);
+        mesh.pose(standing);
+        mesh.measure(min, max);
+        if (!min.isFinite() || !max.isFinite()) throw new IllegalStateException("Empty SSC geometry " + assets.model());
+        float span = Math.max(max.x - min.x, max.z - min.z);
+        // The hatchling rests with its neck folded above the origin. Centering its long
+        // trailing fluke would shift the torso off the hex and send a bite beyond its target.
+        boolean hatchling = form == Form.ORCAFIS;
+        height = Math.max(max.y - min.y, span * (hatchling ? .9f : .76f));
+        centerZ = hatchling ? 0 : (min.z + max.z) * .5f;
+    }
+
+    private void index(GeoBone bone) {
+        bone.saveInitialSnapshot();
+        bones.put(bone.getName(), bone);
+        bone.getChildBones().forEach(this::index);
+    }
+
+    private void pose(MatrixStack m, float time, float stride, float moving, float strike, boolean skill, float hurt) {
+        for (GeoBone bone : bones.values()) {
+            var rest = bone.getInitialSnapshot();
+            bone.updateRotation(rest.getRotX(), rest.getRotY(), rest.getRotZ());
+            bone.updatePosition(rest.getOffsetX(), rest.getOffsetY(), rest.getOffsetZ());
+            bone.updateScale(rest.getScaleX(), rest.getScaleY(), rest.getScaleZ());
+        }
+        if (blockbench != null) blockbench.apply(time, stride, moving, strike, skill);
+        else motion.apply(m, time, stride, moving, strike, skill, hurt);
+    }
+
+    // Allay forms use the player's head and arms underneath their animated geo parts.
+    private void skin(MatrixStack m, VertexConsumerProvider buffers, Identifier texture, int overlay) {
+        if (texture == null) return;
+        m.push();
+        m.translate(0, 1.5, 0);
+        m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
+        boolean emissive = texture.equals(assets.emissiveOverlay());
+        var vertices = buffers.getBuffer(emissive ? RenderLayer.getEntityTranslucentEmissive(texture)
+                : RenderLayer.getEntityCutoutNoCull(texture));
+        int brightness = emissive ? LIGHT : light;
+        renderPart(m, vertices, brightness, overlay, "head", "hat", "bipedHead");
+        renderPart(m, vertices, brightness, overlay, "left_arm", "left_sleeve", "bipedLeftArm");
+        renderPart(m, vertices, brightness, overlay, "right_arm", "right_sleeve", "bipedRightArm");
+        m.pop();
+    }
+
+    private void renderPart(MatrixStack m, VertexConsumer out, int brightness, int overlay, String part, String outer, String name) {
+        ModelPart inner = player.getChild(part);
+        GeoBone bone = bones.get(name);
+        inner.resetTransform();
+        inner.setPivot(inner.pivotX - bone.getPosX(), inner.pivotY - bone.getPosY(), inner.pivotZ - bone.getPosZ());
+        inner.setAngles(bone.getRotX(), -bone.getRotY(), -bone.getRotZ());
+        inner.render(m, out, brightness, overlay);
+        ModelPart layer = player.getChild(outer);
+        layer.copyTransform(inner);
+        layer.render(m, out, brightness, overlay);
+    }
+}

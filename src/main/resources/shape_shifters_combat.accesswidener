@@ -1,0 +1,10 @@
+accessWidener v2 named
+
+# Position the board camera after other camera handlers have run.
+accessible field net/minecraft/client/render/Camera thirdPerson Z
+accessible method net/minecraft/client/render/Camera setRotation (FF)V
+accessible method net/minecraft/client/render/Camera setPos (Lnet/minecraft/util/math/Vec3d;)V
+
+# Pause and resume only the channel owned by the vanilla music tracker.
+accessible field net/minecraft/client/sound/SoundManager soundSystem Lnet/minecraft/client/sound/SoundSystem;
+accessible field net/minecraft/client/sound/SoundSystem sources Ljava/util/Map;

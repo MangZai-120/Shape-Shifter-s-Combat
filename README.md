@@ -4,6 +4,10 @@ Minecraft 1.20.1 的独立 Fabric 附属。棋盘、商店和备战区直接绘�
 
 ## 安装
 
+模组 ID 为 `shape_shifters_combat`。本版只读取当前 ID 的棋盘、大师和好友关系。仍使用早期开发版 ID 的数据不会自动迁移，打开旧世界前请备份存档。
+
+The mod ID is `shape_shifters_combat`. This build only loads boards, masters and friend lists saved under the current ID. Back up older worlds before opening them. Data from the previous development ID will not migrate automatically.
+
 客户端和服务器都要安装同一份 `shape-shifters-combat-1.0.0.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。联机提示和房间状态的数据格式已更新，旧包也叫 1.0.0，请给所有人同步同一份新文件。中英文联机测试使用 Java 17、SSC 1.10.3、SSCA 8.2.0-dev.35 和 GeckoLib 4.8.4。
 
 ## 语言 / Language
@@ -51,7 +55,7 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
 
 ## 进入房间
 
-- 主世界白天开启生物生成时，大师会尝试在玩家附近 12–28 格的天然地面出现，成功时屏幕下方会提示坐标。主手右键大师即可进入房间。也可用 `/summon shifter_tactics:master ~ ~ ~`。
+- 主世界白天开启生物生成时，大师会尝试在玩家附近 12–28 格的天然地面出现，成功时屏幕下方会提示坐标。主手右键大师即可进入房间。也可用 `/summon shape_shifters_combat:master ~ ~ ~`。
 - 右键使用幻形者棋盘打开房间，或用主手拿棋盘右键其他玩家直接邀请。房主可以在右侧在线列表选择其他人。被邀请者打开聊天栏，点击绿色「接受」。邀请 60 秒有效。
 - 房主可直接开局。第二人入座后开始 30 秒倒计时，满 8 人立刻开局。空位补电脑棋手。单人首轮挑战幻铲铲大师，多人首轮优先真人互战。
 - Esc 可以暂时收起界面，使用棋盘或 `/combat room` 返回。世界和倒计时会继续运转，请在安全处开局。离席或断线后由电脑接管，不能重新加入该局。房间不跨服务器重启保存。
@@ -60,7 +64,7 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
 
 1. 在右侧的「在线玩家」「好友」「申请」中按 Ctrl+F 或点击搜索框。可只输入名字的一部分，英文字母不区分大小写。服务器先匹配再分页，每页五人，支持滚轮翻页。
 2. 点「加好友」后，对方有 60 秒在聊天栏或「申请」页接受。发出方可以撤回，收到方可以拒绝。每人最多添加 100 名好友。
-3. 好友优先显示，房主可直接邀请在线好友。离线好友仍显示在「好友」页，确认后可删除。关系按 UUID 保存在当前世界的 `data/shifter_tactics_friends.dat`，与其他服务器相互独立。
+3. 好友优先显示，房主可直接邀请在线好友。离线好友仍显示在「好友」页，确认后可删除。关系按 UUID 保存在当前世界的 `data/shape_shifters_combat_friends.dat`，与其他服务器相互独立。
 
 ### 棋盘合成
 
@@ -70,7 +74,7 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
 | 金粒 | 铜锭 | 金粒 |
 | 任意木板 | 任意木板 | 任意木板 |
 
-在创造模式的工具栏取用，或执行 `/give @s shifter_tactics:board`。房主也可用 `/combat start` 开局，用 `/combat leave` 退出。
+在创造模式的工具栏取用，或执行 `/give @s shape_shifters_combat:board`。房主也可用 `/combat start` 开局，用 `/combat leave` 退出。
 
 ## 怎么下棋
 
