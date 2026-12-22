@@ -43,7 +43,7 @@ public enum Form {
 
     // Zero-cost units only exist inside a battle. They never enter a shop or reserve slot.
     WOLF_PUP("wolf_pup", DAWN, HUNT, 0, 58, 9, MELEE, Skill.PACK_BITE),
-    VEX("vex", DUSK, HUNT, 0, 56, 14, MELEE, Skill.VEX_STRIKE);
+    VEX("vex", DUSK, HUNT, 0, 60, 15, MELEE, Skill.VEX_STRIKE);
 
     public enum Reach {
         MELEE(1), RANGED(3), LONG(4);
