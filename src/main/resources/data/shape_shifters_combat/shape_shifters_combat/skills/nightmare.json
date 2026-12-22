@@ -1,0 +1,22 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.nightmare"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.nightmare.description",
+    "args": [
+      "params.drain",
+      "params.damage",
+      "params.per_charge",
+      "params.lifesteal"
+    ]
+  },
+  "kind": "nightmare",
+  "charge": 4,
+  "params": {
+    "damage": 100,
+    "per_charge": 60,
+    "drain": 2,
+    "lifesteal": 50
+  }
+}

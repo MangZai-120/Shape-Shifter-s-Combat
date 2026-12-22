@@ -1,0 +1,20 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.ripple"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.ripple.description",
+    "args": [
+      "params.heal",
+      "params.radius",
+      "params.secondary"
+    ]
+  },
+  "kind": "ripple",
+  "charge": 3,
+  "params": {
+    "heal": 215,
+    "secondary": 130,
+    "radius": 2
+  }
+}

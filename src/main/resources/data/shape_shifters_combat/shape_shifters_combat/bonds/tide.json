@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.tide"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.tide.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#6bdbe8",
+  "icon": "minecraft:heart_of_the_sea",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "regen_percent",
+              "amount": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "regen_percent",
+              "amount": 8
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

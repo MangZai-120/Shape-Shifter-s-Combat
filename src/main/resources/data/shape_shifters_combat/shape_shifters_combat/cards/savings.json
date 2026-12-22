@@ -1,0 +1,29 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.savings"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.savings.description",
+    "args": [
+      "effects.0.actions.0.per",
+      "effects.0.actions.0.amount",
+      "effects.0.actions.0.cap"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:gold_block",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "round",
+      "actions": [
+        {
+          "op": "interest",
+          "amount": 1,
+          "per": 10,
+          "cap": 2
+        }
+      ]
+    }
+  ]
+}

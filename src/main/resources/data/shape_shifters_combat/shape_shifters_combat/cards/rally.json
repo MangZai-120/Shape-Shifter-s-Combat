@@ -1,0 +1,28 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.rally"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.rally.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "healing",
+  "icon": "minecraft:glistering_melon_slice",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "kill",
+      "when": {
+        "enemy": "unit"
+      },
+      "actions": [
+        {
+          "op": "heal_percent",
+          "amount": 12
+        }
+      ]
+    }
+  ]
+}

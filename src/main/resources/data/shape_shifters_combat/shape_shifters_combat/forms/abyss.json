@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.abyss"
+  },
+  "short_name": {
+    "key": "shape_shifters_combat.form.abyss.short"
+  },
+  "price": 4,
+  "health": 340,
+  "attack": 31,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:tide",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:pressure",
+  "style": "shape_shifters_combat:abyss"
+}

@@ -1,0 +1,24 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.roots"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.roots.description",
+    "args": [
+      "params.damage",
+      "params.root_ticks",
+      "params.heal",
+      "params.per_enemy",
+      "params.cap"
+    ]
+  },
+  "kind": "roots",
+  "charge": 4,
+  "params": {
+    "damage": 65,
+    "root_ticks": 20,
+    "heal": 8,
+    "per_enemy": 6,
+    "cap": 3
+  }
+}

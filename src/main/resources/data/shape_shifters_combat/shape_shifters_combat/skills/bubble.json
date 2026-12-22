@@ -1,0 +1,20 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.bubble"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.bubble.description",
+    "args": [
+      "params.shield",
+      "params.ally_shield",
+      "rules.shield_ticks"
+    ]
+  },
+  "kind": "bubble",
+  "charge": 4,
+  "params": {
+    "shield": 18,
+    "ally_shield": 10,
+    "radius": 1
+  }
+}

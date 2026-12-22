@@ -1,0 +1,5 @@
+{
+  "preset": "wolf_pup",
+  "voice": "minecraft:entity.wolf.ambient",
+  "pitch": 1.3
+}

@@ -1,0 +1,25 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.fang"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.fang.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:iron_sword",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "actions": [
+        {
+          "op": "attack_percent",
+          "amount": 7
+        }
+      ]
+    }
+  ]
+}

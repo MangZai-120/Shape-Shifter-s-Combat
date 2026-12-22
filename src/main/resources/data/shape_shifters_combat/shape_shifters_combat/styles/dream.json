@@ -1,0 +1,7 @@
+{
+  "preset": "dream",
+  "voice": "minecraft:entity.cat.hiss",
+  "pitch": 0.85,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_wild_cat_nightmare.json",
+  "motion": "feral"
+}

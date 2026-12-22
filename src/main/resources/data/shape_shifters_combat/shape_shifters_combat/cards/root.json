@@ -1,0 +1,30 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.root"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.root.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.0.actions.1.amount:seconds"
+    ]
+  },
+  "type": "defense",
+  "icon": "minecraft:mangrove_roots",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "actions": [
+        {
+          "op": "hp_percent",
+          "amount": 5
+        },
+        {
+          "op": "root_reduction_ticks",
+          "amount": 20
+        }
+      ]
+    }
+  ]
+}

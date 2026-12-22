@@ -3,10 +3,12 @@ package net.jackcooper.shape_shifters_combat.client;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
@@ -21,6 +23,7 @@ import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Card;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
 import net.minecraft.client.MinecraftClient;
@@ -33,6 +36,7 @@ import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
@@ -61,6 +65,8 @@ final class TableScreen extends Screen {
     private List<Bond> bondOrder = List.of();
     private final BattleAudio audio = new BattleAudio();
     final TableMusic music = new TableMusic();
+    private Catalog catalog;
+    private int bondPage;
     private View game;
     private Lobby lobby;
     private TextFieldWidget search;
@@ -80,13 +86,18 @@ final class TableScreen extends Screen {
     private Bond hoveredBond;
     private float time;
 
-    TableScreen(Wire.State state) {
+    TableScreen(Wire.State state, Catalog catalog) {
         super(Text.translatable("shape_shifters_combat.title"));
         this.room = state.room();
-        update(state);
+        update(state, catalog);
     }
 
-    void update(Wire.State state) {
+    void update(Wire.State state, Catalog catalog) {
+        if (this.catalog != catalog) {
+            this.catalog = catalog;
+            bondPage = 0;
+            panels.invalidate();
+        }
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
         if (next != null) {
@@ -240,8 +251,8 @@ final class TableScreen extends Screen {
             m.translate(0, 0, 280);
             panel(ctx, 554, 58, 284, 62);
             Vanilla.item(ctx, cardIcon(hoveredCard), 565, 71, 34);
-            fit(ctx, I18n.translate(hoveredCard.translationKey), 608, 66, 215, 1.65f, GOLD);
-            wrapped(ctx, I18n.translate(hoveredCard.descriptionKey), 608, 82, 215, 34, 1.38f, PAPER, false);
+            fit(ctx, hoveredCard.name.getString(), 608, 66, 215, 1.65f, GOLD);
+            wrapped(ctx, hoveredCard.description.getString(), 608, 82, 215, 34, 1.38f, PAPER, false);
         } else if (hoveredBond != null || tooltip != null) {
             m.translate(0, 0, 280);
             if (hoveredBond != null) drawBondTip(ctx, hoveredBond);
@@ -262,8 +273,7 @@ final class TableScreen extends Screen {
     }
 
     static void pieceName(DrawContext ctx, Piece piece, int x, int y, int width, float size) {
-        String key = piece.form().translationKey;
-        String name = I18n.translate(I18n.hasTranslation(key + ".short") ? key + ".short" : key);
+        String name = piece.form().shortName.getString();
         int pixels = MinecraftClient.getInstance().textRenderer.getWidth(name);
         label(ctx, name, x, y, Math.min(size, width / (float) Math.max(1, pixels)), 0xffffff, true);
     }
@@ -436,8 +446,8 @@ final class TableScreen extends Screen {
             button(c, 829, 411, 90, 32, I18n.translate("shape_shifters_combat.lobby.next"), SURFACE, data.page() + 1 >= data.pages() ? null : () -> query(data.tab(), data.page() + 1));
         } else if (visible <= 2) {
             int floor = 366 + visible * 10, size = 112 - visible * 17;
-            CombatModels.preview(c, Form.FROST, 617, floor, size, 40, time);
-            CombatModels.preview(c, Form.FOX, 833, floor, size, -40, time + .53f);
+            CombatModels.preview(c, lobbyPiece("frost"), 617, floor, size, 40, time);
+            CombatModels.preview(c, lobbyPiece("fox"), 833, floor, size, -40, time + .53f);
             c.draw();
             Vanilla.item(c, Items.IRON_SWORD, 699, floor - 66, 47);
             String line = switch (data.tab()) {
@@ -609,35 +619,18 @@ final class TableScreen extends Screen {
         drafting = true;
     }
 
+    private Form lobbyPiece(String id) {
+        Form preferred = catalog.forms.get(ShapeShiftersCombat.MOD_ID + ":" + id);
+        return preferred != null ? preferred : catalog.forms.values().iterator().next();
+    }
+
     private static Item cardIcon(Card card) {
-        return switch (card) {
-            case MINE -> Items.GOLD_ORE;
-            case MARKET -> Items.EMERALD;
-            case BARK -> Items.SHIELD;
-            case FANG -> Items.IRON_SWORD;
-            case SPARK -> Items.BLAZE_POWDER;
-            case SPRING -> Items.GOLDEN_APPLE;
-            case ROOT -> Items.MANGROVE_ROOTS;
-            case BANISH -> Items.TOTEM_OF_UNDYING;
-            case FINISH -> Items.SPECTRAL_ARROW;
-            case APPRENTICE -> Items.EXPERIENCE_BOTTLE;
-            case SAVINGS -> Items.GOLD_BLOCK;
-            case SALVAGE -> Items.GRINDSTONE;
-            case WORKSHOP -> Items.ANVIL;
-            case VANGUARD -> Items.IRON_CHESTPLATE;
-            case LONGBOW -> Items.BOW;
-            case RALLY -> Items.GLISTERING_MELON_SLICE;
-            case BULWARK -> Items.DIAMOND_CHESTPLATE;
-            case ENDURANCE -> Items.CLOCK;
-            case MEDIC -> Items.GHAST_TEAR;
-            case HUNTSMAN -> Items.CROSSBOW;
-            case BROOD -> Items.BONE;
-        };
+        return Registries.ITEM.getOrEmpty(card.icon).orElse(Items.BOOK);
     }
 
     private void pick(int round, Card card) {
         if (drafting && canEdit() && game.round() == round && game.offers().contains(card)) {
-            send("card", round, card.ordinal(), "");
+            send("card", round, 0, card.id);
         }
     }
 
@@ -660,9 +653,10 @@ final class TableScreen extends Screen {
             boolean hot = over(x, 200, 192, 179);
             Vanilla.slot(c, x, 200, 192, 179, hot ? 0x584932 : 0x383838);
             if (hot) c.drawBorder(x, 200, 192, 179, 0xffffdf79);
-            Vanilla.item(c, cardIcon(card), x + 73, 213, 46);
-            centerFit(c, I18n.translate(card.translationKey), x + 96, 267, 176, 2.08f, 0xffe887);
-            wrapped(c, I18n.translate(card.descriptionKey), x + 96, 288, 171, 46, 1.45f, 0xffffff, true);
+            Vanilla.item(c, cardIcon(card), x + 77, 205, 38);
+            centerFit(c, card.type.getString(), x + 96, 246, 170, 1.36f, 0x9bedef);
+            centerFit(c, card.name.getString(), x + 96, 267, 176, 2.08f, 0xffe887);
+            wrapped(c, card.description.getString(), x + 96, 288, 171, 46, 1.45f, 0xffffff, true);
             Vanilla.button(c, x + 9, 337, 174, 34, hot, true);
             center(c, I18n.translate("shape_shifters_combat.draft.pick", i + 1), x + 96, 347, 1.65f, hot ? 0xffff87 : 0xffffff);
             controls.add(new Hit(x, 200, 192, 179, () -> pick(round, card)));
@@ -693,27 +687,35 @@ final class TableScreen extends Screen {
             fit(c, seatName(s), 900, y + 5, 111, 1.48f, color);
             center(c, s.rank() > 0 ? "#" + s.rank() : "" + s.hp(), 1030, y + 5, 1.53f, color);
             c.fill(900, y + 22, 1044, y + 27, 0xff321e1e);
-            c.fill(900, y + 22, 900 + 144 * s.hp() / Board.LIFE, y + 27, self ? 0xff6bd04a : 0xffe05044);
+            c.fill(900, y + 22, 900 + 144 * s.hp() / catalog.rules.life, y + 27, self ? 0xff6bd04a : 0xffe05044);
             y += 34;
         }
     }
 
     private void bonds(DrawContext c) {
         Map<Bond, Integer> counts = Bond.count(game.slots());
-        for (Bond bond : Bond.values()) counts.putIfAbsent(bond, 0);
-        panel(c, 14, 71, 194, 59 + counts.size() * 33);
+        for (Bond bond : catalog.bonds.values()) counts.putIfAbsent(bond, 0);
+        panel(c, 14, 71, 194, 59 + Math.min(8, counts.size()) * 33);
         left(c, I18n.translate("shape_shifters_combat.hud.bonds"), 62, 87, 1.79f, INK);
-        left(c, "2 / 4", 154, 89, 1.37f, MUTED);
+        String common = catalog.bonds.values().iterator().next().thresholds;
+        String pages = counts.size() > 8 ? "↕ " + (bondPage + 1) + "/" + ((counts.size() + 7) / 8)
+                : catalog.bonds.values().stream().allMatch(b -> b.thresholds.equals(common)) ? common : "";
+        fit(c, pages, 148, 89, 49, 1.32f, MUTED);
         int y = 115;
-        bondOrder = counts.keySet().stream().sorted(Comparator.comparingInt(b -> -counts.get(b))).toList();
+        bondOrder = counts.keySet().stream().sorted(Comparator.comparingInt(b -> -counts.get(b))).skip(bondPage * 8L).limit(8).toList();
         for (Bond bond : bondOrder) {
             int n = counts.get(bond);
             Vanilla.slot(c, 26, y, 28, 28, 0x888888);
             Vanilla.item(c, Vanilla.icon(bond), 28, y + 2, 24);
-            fit(c, I18n.translate(bond.translationKey), 64, y + 7, 50, 1.75f, n >= 2 ? MINT : MUTED);
-            for (int k = 0; k < 4; k++) {
-                int sx = 117 + k * 18 + (k >= 2 ? 4 : 0);
-                Vanilla.slot(c, sx, y + 6, 17, 16, k < n ? bond.color : 0x616161);
+            fit(c, bond.name.getString(), 64, y + 7, 50, 1.75f, n >= bond.tiers.get(0).count() ? MINT : MUTED);
+            int last = bond.tiers.get(bond.tiers.size() - 1).count();
+            int step = 76 / last;
+            int tier = 0;
+            for (int k = 0; k < last; k++) {
+                if (k == bond.tiers.get(tier).count()) tier++;
+                int sx = 117 + k * step;
+                Vanilla.slot(c, sx, y + 6, step - (k + 1 == bond.tiers.get(tier).count() ? 4 : 1), 16,
+                        k < n ? bond.color : 0x616161);
             }
             y += 33;
         }
@@ -725,7 +727,7 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.hud.round", game.round()), 391, 20, 99, 1.77f, INK);
         Vanilla.slot(c, 495, 13, 110, 29, 0x353535);
         Vanilla.heart(c, 621, 17, 20);
-        left(c, game.seats().get(game.me()).hp() + " / " + Board.LIFE, 653, 20, 1.7f, INK);
+        left(c, game.seats().get(game.me()).hp() + " / " + catalog.rules.life, 653, 20, 1.7f, INK);
         if (game.opponent() >= 0) {
             panel(c, 844, 10, 222, 46);
             Vanilla.item(c, Items.IRON_SWORD, 855, 19, 26);
@@ -748,8 +750,8 @@ final class TableScreen extends Screen {
 
         panel(c, 12, 481, W - 24, 122);
         left(c, I18n.translate("shape_shifters_combat.hud.level", level), 32, 499, 2, INK);
-        left(c, level == Board.MAX_LEVEL ? I18n.translate("shape_shifters_combat.hud.max_level") : I18n.translate("shape_shifters_combat.hud.xp", game.xp(), Board.xpNeeded(level)), 102, 501, 1.55f, INK);
-        Vanilla.experience(c, 31, 522, 169, level == Board.MAX_LEVEL ? 1 : game.xp() / (float) Board.xpNeeded(level));
+        left(c, level == Board.MAX_LEVEL ? I18n.translate("shape_shifters_combat.hud.max_level") : I18n.translate("shape_shifters_combat.hud.xp", game.xp(), catalog.rules.xpNeeded(level)), 102, 501, 1.55f, INK);
+        Vanilla.experience(c, 31, 522, 169, level == Board.MAX_LEVEL ? 1 : game.xp() / (float) catalog.rules.xpNeeded(level));
         for (int i = 0; i < Board.SLOTS - Board.HOME; i++) {
             Vanilla.slot(c, BENCH_X + i * BENCH_STEP, BENCH_Y, 75, BENCH_HEIGHT, 0x848484);
         }
@@ -757,7 +759,7 @@ final class TableScreen extends Screen {
 
     private void dock(DrawContext c, boolean plan, boolean active, long now) {
         int level = game.seats().get(game.me()).level();
-        if (draggedSlot() < 0) button(c, 29, 545, 173, 38, Items.EXPERIENCE_BOTTLE, I18n.translate("shape_shifters_combat.hud.buy_xp"), Items.GOLD_INGOT, SURFACE,
+        if (draggedSlot() < 0) button(c, 29, 545, 173, 38, Items.EXPERIENCE_BOTTLE, I18n.translate("shape_shifters_combat.hud.buy_xp", catalog.rules.xpCost), Items.GOLD_INGOT, SURFACE,
                 canShop() && level < Board.MAX_LEVEL ? () -> send("level") : null);
         for (int i = Board.HOME; i < Board.SLOTS; i++) {
             int x = BENCH_X + (i - Board.HOME) * BENCH_STEP;
@@ -799,7 +801,7 @@ final class TableScreen extends Screen {
                 I18n.translate(action), MINT, plan ? this::ready : null);
         String notice = game.notice().getString();
         String msg = dragging ? I18n.translate(fighting() ? "shape_shifters_combat.hud.drag_next" : "shape_shifters_combat.hud.drag",
-                I18n.translate(grab.piece().form().translationKey))
+                grab.piece().form().name.getString())
                 : !notice.isBlank() ? notice : fighting() ? I18n.translate("shape_shifters_combat.hud.buy_hint")
                 : !plan ? "" : !active ? I18n.translate("shape_shifters_combat.hud.waiting")
                 : game.units().isEmpty() ? I18n.translate("shape_shifters_combat.hud.deploy_hint")
@@ -828,7 +830,7 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.hud.level", level), 232, 74, 40, 1.35f, 0xffffff);
         for (int tier = 1; tier <= 4; tier++) {
             int x = 278 + (tier - 1) * 64;
-            fit(c, I18n.translate("shape_shifters_combat.shop.chance", tier, Board.shopChance(level, tier)),
+            fit(c, I18n.translate("shape_shifters_combat.shop.chance", tier, catalog.rules.shopChance(level, tier)),
                     x, 74, 60, 1.26f, COST[tier]);
         }
         boolean space = false;
@@ -855,7 +857,7 @@ final class TableScreen extends Screen {
             button(c, 632, 64, 104, 30, Items.COMPASS, I18n.translate("shape_shifters_combat.shop.free", game.freeRolls()),
                     MINT, () -> send("roll"));
         } else {
-            button(c, 632, 64, 104, 30, null, I18n.translate("shape_shifters_combat.shop.roll"), Items.GOLD_INGOT, GOLD,
+            button(c, 632, 64, 104, 30, null, I18n.translate("shape_shifters_combat.shop.roll", catalog.rules.rerollCost), Items.GOLD_INGOT, GOLD,
                     () -> send("roll"));
         }
         button(c, 739, 64, 28, 30, "×", SURFACE, () -> shop = false);
@@ -876,7 +878,7 @@ final class TableScreen extends Screen {
     }
 
     private void buyControl(int x, int y, int width, int height, int index, Piece offer) {
-        controls.add(new Hit(x, y, width, height, () -> send("buy", index, offer.form().ordinal(), "")));
+        controls.add(new Hit(x, y, width, height, () -> send("buy", index, 0, offer.form().id)));
     }
 
     // During a fight either team can occupy the top rows. Dock over the bonds instead.
@@ -885,7 +887,7 @@ final class TableScreen extends Screen {
         int level = game.seats().get(game.me()).level();
         Vanilla.slot(c, 23, 111, 176, 23, 0x353535);
         for (int tier = 1; tier <= 4; tier++) {
-            centerFit(c, Board.shopChance(level, tier) + "%", 45 + (tier - 1) * 44, 117, 40, 1.3f, COST[tier]);
+            centerFit(c, catalog.rules.shopChance(level, tier) + "%", 45 + (tier - 1) * 44, 117, 40, 1.3f, COST[tier]);
         }
         for (int i = 0; i < offers.length; i++) {
             int y = 138 + i * 50;
@@ -896,11 +898,11 @@ final class TableScreen extends Screen {
                 continue;
             }
             Form form = p.form();
-            fit(c, I18n.translate(form.translationKey), 69, y + 7, 85, 1.43f, COST[form.price]);
+            fit(c, form.name.getString(), 69, y + 7, 85, 1.43f, COST[form.price]);
             Vanilla.item(c, Items.GOLD_INGOT, 157, y + 5, 18);
             left(c, Integer.toString(form.price), 180, y + 8, 1.35f, game.coins() >= form.price ? 0xffff81 : 0xff9183);
             int hint = game.shopHints()[i];
-            String bonds = I18n.translate(form.clan.translationKey) + " · " + I18n.translate(form.role.translationKey);
+            String bonds = form.clan.name.getString() + " · " + form.role.name.getString();
             fit(c, bonds, 69, y + 28, hint > 0 ? 68 : 120, 1.2f, 0xeeeeee);
             if (hint > 0) {
                 centerFit(c, offerBadge(hint), 168, y + 28, 51, 1.28f, offerAccent(hint));
@@ -914,7 +916,7 @@ final class TableScreen extends Screen {
                 game.lock() ? MINT : SURFACE, () -> send("lock"));
         boolean free = game.freeRolls() > 0;
         String roll = free ? I18n.translate("shape_shifters_combat.shop.free", game.freeRolls())
-                : I18n.translate("shape_shifters_combat.shop.roll");
+                : I18n.translate("shape_shifters_combat.shop.roll", catalog.rules.rerollCost);
         button(c, 88, 80, 80, 28, null, roll, free ? null : Items.GOLD_INGOT, free ? MINT : GOLD, () -> send("roll"));
         button(c, 171, 80, 28, 28, "×", SURFACE, () -> shop = false);
         if (range > 0) {
@@ -962,10 +964,10 @@ final class TableScreen extends Screen {
         boolean fits = space || merge;
         int accent = offerAccent(hint);
         c.fill(x + 2, 100, x + 103, 103, 0xff000000 | COST[form.price]);
-        centerFit(c, I18n.translate(form.translationKey), x + 52, 106, 96, 1.36f, COST[form.price]);
+        centerFit(c, form.name.getString(), x + 52, 106, 96, 1.36f, COST[form.price]);
         centerFit(c, I18n.translate(form.reach.translationKey), x + 75, 122, 49, 1.16f, 0xffefb8);
-        centerFit(c, I18n.translate(form.clan.translationKey), x + 75, 137, 49, 1.18f, form.clan.color);
-        centerFit(c, I18n.translate(form.role.translationKey), x + 75, 151, 49, 1.18f, form.role.color);
+        centerFit(c, form.clan.name.getString(), x + 75, 137, 49, 1.18f, form.clan.color);
+        centerFit(c, form.role.name.getString(), x + 75, 151, 49, 1.18f, form.role.color);
         Vanilla.button(c, x + 4, 166, 97, 25, false, affordable && fits);
         int coinX = hint > 0 ? 7 : 30;
         Vanilla.item(c, Items.GOLD_INGOT, x + coinX, 168, 20);
@@ -983,15 +985,15 @@ final class TableScreen extends Screen {
         int x = 26, width = 170;
         c.fill(14, 71, 208, 397, 0xff1c1424);
         c.drawBorder(16, 73, 190, 322, 0xff684499);
-        centerFit(c, I18n.translate(form.translationKey), 111, 86, width, 1.85f, COST[form.price]);
+        centerFit(c, form.name.getString(), 111, 86, width, 1.85f, COST[form.price]);
         centerFit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(),
                 I18n.translate(form.reach.translationKey), form.range), 111, 111, width, 1.25f, 0xffffff);
         c.fill(x, 133, x + width, 134, 0xff6c587b);
         int goal = tooltipUnit == null ? form.charge() : tooltipUnit.goal();
-        String name = I18n.translate(form.skill.translationKey);
+        String name = form.ability.name.getString();
         fit(c, goal == 0 ? name : I18n.translate("shape_shifters_combat.unit.charge", name, goal),
                 x, 146, width, 1.46f, 0xffda65);
-        wrapped(c, I18n.translate(form.skill.descriptionKey), x, 164, width, 81, 1.36f, 0xffedb2, false);
+        wrapped(c, form.ability.description.getString(), x, 164, width, 81, 1.36f, 0xffedb2, false);
         if (form.summon()) {
             wrapped(c, I18n.translate("shape_shifters_combat.unit.excluded"), x, 251, width, 54, 1.33f, 0xc3c3c3, false);
         } else {
@@ -1009,15 +1011,15 @@ final class TableScreen extends Screen {
     }
 
     private void shopBond(DrawContext c, Bond bond, int top) {
-        fit(c, I18n.translate(bond.translationKey), 26, top, 170, 1.3f, bond.color);
-        wrapped(c, I18n.translate(bond.descriptionKey), 26, top + 14, 170, 34, 1.25f, 0xd4ccdb, false);
+        fit(c, bond.name.getString(), 26, top, 170, 1.3f, bond.color);
+        wrapped(c, bond.description.getString(), 26, top + 14, 170, 34, 1.25f, 0xd4ccdb, false);
     }
 
     private void drawBondTip(DrawContext c, Bond bond) {
-        EnumSet<Form> field = EnumSet.noneOf(Form.class);
-        EnumSet<Form> bench = EnumSet.noneOf(Form.class);
-        EnumSet<Form> missing = EnumSet.noneOf(Form.class);
-        for (Form f : Form.values()) {
+        Set<Form> field = new LinkedHashSet<>();
+        Set<Form> bench = new LinkedHashSet<>();
+        Set<Form> missing = new LinkedHashSet<>();
+        for (Form f : catalog.forms.values()) {
             if (!f.summon() && (f.clan == bond || f.role == bond)) missing.add(f);
         }
         // Scan the board first, so a duplicate in reserve never counts toward the next tier.
@@ -1026,31 +1028,36 @@ final class TableScreen extends Screen {
             if (p != null && missing.remove(p.form())) (i < Board.HOME ? field : bench).add(p.form());
         }
         int count = field.size();
-        int next = count < 2 ? 2 : 4;
-        String progress = count >= 4 ? I18n.translate("shape_shifters_combat.bond.highest") : I18n.translate("shape_shifters_combat.bond.need", next - count, next);
+        int next = bond.next(count);
+        String progress = next == 0 ? I18n.translate("shape_shifters_combat.bond.highest") : I18n.translate("shape_shifters_combat.bond.need", next - count, next);
         List<String> deployed = bondLines(field);
         List<String> reserved = bondLines(bench);
         List<String> absent = bondLines(missing);
+        int room = Math.max(1, 15 - deployed.size() - reserved.size());
+        if (absent.size() > room) {
+            absent = new ArrayList<>(absent.subList(0, room));
+            absent.set(room - 1, absent.get(room - 1) + " …");
+        }
         int height = 123 + 22 * (deployed.size() + reserved.size() + absent.size());
         int x = 226, y = Math.max(60, Math.min(471 - height, mouseY - 54));
         c.fill(x, y, x + 418, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 414, height - 4, 0xff5522aa);
-        fit(c, I18n.translate("shape_shifters_combat.bond.count", I18n.translate(bond.translationKey), count), x + 15, y + 14, 135, 1.9f, bond.color);
+        fit(c, I18n.translate("shape_shifters_combat.bond.count", bond.name.getString(), count), x + 15, y + 14, 135, 1.9f, bond.color);
         fit(c, progress, x + 156, y + 16, 246, 1.62f, 0xffdd79);
-        fit(c, I18n.translate(bond.descriptionKey), x + 15, y + 44, 388, 1.55f, 0xffffff);
-        fit(c, I18n.translate("shape_shifters_combat.bond.hint"), x + 15, y + 69, 388, 1.4f, 0xc0b9c6);
+        fit(c, bond.description.getString(), x + 15, y + 44, 388, 1.55f, 0xffffff);
+        fit(c, I18n.translate("shape_shifters_combat.bond.hint", bond.thresholds), x + 15, y + 69, 388, 1.4f, 0xc0b9c6);
         c.fill(x + 15, y + 91, x + 403, y + 92, 0xff594866);
         int line = bondGroup(c, x, y + 103, I18n.translate("shape_shifters_combat.bond.field"), deployed, 0x9dff8c);
         line = bondGroup(c, x, line, I18n.translate("shape_shifters_combat.bond.bench"), reserved, 0x88dfff);
         bondGroup(c, x, line, I18n.translate("shape_shifters_combat.bond.missing"), absent, 0xffb1a5);
     }
 
-    private List<String> bondLines(EnumSet<Form> forms) {
+    private List<String> bondLines(Set<Form> forms) {
         if (forms.isEmpty()) return List.of(I18n.translate("shape_shifters_combat.bond.none"));
         List<String> lines = new ArrayList<>();
         String line = "";
         for (Form f : forms) {
-            String name = I18n.translate(f.translationKey);
+            String name = f.name.getString();
             String next = line.isEmpty() ? name : line + I18n.translate("shape_shifters_combat.bond.separator") + name;
             if (!line.isEmpty() && textRenderer.getWidth(next) * 1.52f > 310) {
                 lines.add(line);
@@ -1090,16 +1097,16 @@ final class TableScreen extends Screen {
         }
         c.fill(x, y, x + 396, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
-        fit(c, I18n.translate("shape_shifters_combat.unit.name", I18n.translate(f.translationKey), tooltip.stars()),
+        fit(c, I18n.translate("shape_shifters_combat.unit.name", f.name.getString(), tooltip.stars()),
                 x + 14, y + 13, 249, 1.85f, COST[f.price]);
-        fit(c, f.summon() ? I18n.translate("shape_shifters_combat.unit.summon") : I18n.translate(f.clan.translationKey) + " / " + I18n.translate(f.role.translationKey),
+        fit(c, f.summon() ? I18n.translate("shape_shifters_combat.unit.summon") : f.clan.name.getString() + " / " + f.role.name.getString(),
                 x + 273, y + 16, 110, 1.45f, 0x85ff99);
         fit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(), I18n.translate(f.reach.translationKey), f.range),
                 x + 14, y + 38, 366, 1.6f, 0xffffff);
-        String skill = I18n.translate(f.skill.translationKey);
+        String skill = f.ability.name.getString();
         int goal = tooltipUnit == null ? f.charge() : tooltipUnit.goal();
         if (goal > 0) skill = I18n.translate("shape_shifters_combat.unit.charge", skill, goal);
-        wrapped(c, skill + "   " + I18n.translate(f.skill.descriptionKey), x + 14, y + 59, 366, 48, 1.43f, 0xffda65, false);
+        wrapped(c, skill + "   " + f.ability.description.getString(), x + 14, y + 59, 366, 48, 1.43f, 0xffda65, false);
         if (f.summon()) {
             fit(c, I18n.translate("shape_shifters_combat.unit.excluded"), x + 14, y + 118, 366, 1.42f, 0xc3c3c3);
         } else {
@@ -1119,7 +1126,7 @@ final class TableScreen extends Screen {
     }
 
     private void bondEffect(DrawContext c, Bond bond, int x, int y) {
-        fit(c, I18n.translate(bond.translationKey) + "   " + I18n.translate(bond.descriptionKey), x, y, 366, 1.35f, 0xc3c3c3);
+        fit(c, bond.name.getString() + "   " + bond.description.getString(), x, y, 366, 1.35f, 0xc3c3c3);
     }
 
     private void instructions(DrawContext c) {
@@ -1127,7 +1134,7 @@ final class TableScreen extends Screen {
         left(c, I18n.translate("shape_shifters_combat.guide.title"), 245, 94, 2.7f, GOLD);
         String[] lines = {
             I18n.translate("shape_shifters_combat.guide.pair"),
-            I18n.translate("shape_shifters_combat.guide.life", Board.LIFE),
+            I18n.translate("shape_shifters_combat.guide.life", catalog.rules.life, catalog.rules.lossDamage, catalog.rules.damageInterval),
             I18n.translate("shape_shifters_combat.guide.drag"),
             I18n.translate("shape_shifters_combat.guide.deploy"),
             I18n.translate("shape_shifters_combat.guide.shop"),
@@ -1135,10 +1142,10 @@ final class TableScreen extends Screen {
             I18n.translate("shape_shifters_combat.guide.range"),
             I18n.translate("shape_shifters_combat.guide.effects"),
             I18n.translate("shape_shifters_combat.guide.bonds"),
-            I18n.translate("shape_shifters_combat.guide.income"),
-            I18n.translate("shape_shifters_combat.guide.perks"),
-            I18n.translate("shape_shifters_combat.guide.level", Board.MAX_LEVEL, Board.MAX_LEVEL),
-            I18n.translate("shape_shifters_combat.guide.fight", Board.FIGHT_SECONDS),
+            I18n.translate("shape_shifters_combat.guide.income", catalog.rules.roundGold, catalog.rules.winGold, catalog.rules.lossRerolls),
+            I18n.translate("shape_shifters_combat.guide.perks", catalog.rules.draftRounds.stream().map(String::valueOf).collect(Collectors.joining(" / "))),
+            I18n.translate("shape_shifters_combat.guide.level", catalog.rules.roundXp, catalog.rules.xpPerBuy, catalog.rules.xpCost, Board.MAX_LEVEL, Board.MAX_LEVEL),
+            I18n.translate("shape_shifters_combat.guide.fight", catalog.rules.battleSeconds),
             I18n.translate("shape_shifters_combat.guide.mirror"),
             I18n.translate("shape_shifters_combat.guide.world")
         };
@@ -1226,6 +1233,12 @@ final class TableScreen extends Screen {
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double amount) {
+        if (game != null && !help && !drafting && !exiting && !bondOrder.isEmpty() && catalog.bonds.size() > 8
+                && ux(mx) >= 14 && ux(mx) < 208 && uy(my) >= 71 && uy(my) < 397 && amount != 0) {
+            bondPage = Math.floorMod(bondPage + (amount < 0 ? 1 : -1), (catalog.bonds.size() + 7) / 8);
+            panels.invalidate();
+            return true;
+        }
         if (!canSearch() || amount == 0 || ux(mx) < 518 || ux(mx) >= 927 || uy(my) < 182 || uy(my) >= 451)
             return super.mouseScrolled(mx, my, amount);
         Directory data = lobby.directory();
@@ -1281,7 +1294,7 @@ final class TableScreen extends Screen {
         grab = null;
         if (!moved || !canDrag(held.slot()) || !held.piece().equals(game.slots()[held.slot()])) return true;
         if (inSale(x, y)) {
-            send("sell", held.slot(), held.piece().form().ordinal() * 4 + held.piece().stars(), "");
+            send("sell", held.slot(), held.piece().stars(), held.piece().form().id);
             sound(.9f);
         } else if (to >= 0 && to != held.slot() && (!fighting() || to < Board.HOME)) {
             send(fighting() ? "reserve" : "move", held.slot(), to, "");

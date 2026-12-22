@@ -1,0 +1,14 @@
+{
+  "name": {
+    "zh_cn": "霜铃狐",
+    "en_us": "Bell Fox"
+  },
+  "price": 2,
+  "health": 156,
+  "attack": 24,
+  "reach": "long",
+  "clan": "frostbound:frost",
+  "role": "shape_shifters_combat:arc",
+  "skill": "frostbound:echo",
+  "style": "shape_shifters_combat:snow"
+}

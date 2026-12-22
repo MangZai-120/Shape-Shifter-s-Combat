@@ -1,0 +1,22 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.fireball"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.fireball.description",
+    "args": [
+      "params.damage",
+      "params.path_splash",
+      "params.splash"
+    ]
+  },
+  "kind": "fireball",
+  "charge": 4,
+  "params": {
+    "damage": 160,
+    "splash": 55,
+    "path_splash": 45,
+    "burn_ticks": 80,
+    "normal_burn_ticks": 40
+  }
+}

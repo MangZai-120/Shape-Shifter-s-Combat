@@ -1,0 +1,25 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.bark"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.bark.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "defense",
+  "icon": "minecraft:shield",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "actions": [
+        {
+          "op": "hp_percent",
+          "amount": 9
+        }
+      ]
+    }
+  ]
+}

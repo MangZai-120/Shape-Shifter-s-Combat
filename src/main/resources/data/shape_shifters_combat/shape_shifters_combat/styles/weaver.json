@@ -1,0 +1,7 @@
+{
+  "preset": "weaver",
+  "voice": "minecraft:entity.spider.ambient",
+  "pitch": 0.8,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_spider_moon_weaver.json",
+  "motion": "spider"
+}

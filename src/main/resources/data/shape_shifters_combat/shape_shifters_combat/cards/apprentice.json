@@ -1,0 +1,36 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.apprentice"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.apprentice.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.1.actions.0.amount"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:experience_bottle",
+  "weight": 1,
+  "max_level": 5,
+  "effects": [
+    {
+      "on": "pick",
+      "actions": [
+        {
+          "op": "xp",
+          "amount": 2
+        }
+      ]
+    },
+    {
+      "on": "round",
+      "actions": [
+        {
+          "op": "xp",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

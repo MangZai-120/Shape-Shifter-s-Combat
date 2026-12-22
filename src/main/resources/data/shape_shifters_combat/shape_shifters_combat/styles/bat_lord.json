@@ -1,0 +1,7 @@
+{
+  "preset": "bat_lord",
+  "voice": "minecraft:entity.bat.ambient",
+  "pitch": 0.5,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_bat_desmodus.json",
+  "motion": "bat"
+}

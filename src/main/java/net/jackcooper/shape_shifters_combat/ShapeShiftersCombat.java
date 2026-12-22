@@ -4,6 +4,7 @@ import java.util.List;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.jackcooper.shape_shifters_combat.master.MasterRegistry;
+import net.jackcooper.shape_shifters_combat.server.CombatData;
 import net.jackcooper.shape_shifters_combat.server.Duels;
 import net.minecraft.client.item.TooltipContext;
 import net.minecraft.entity.player.PlayerEntity;
@@ -44,6 +45,7 @@ public final class ShapeShiftersCombat implements ModInitializer {
         ItemGroupEvents.modifyEntriesEvent(RegistryKey.of(RegistryKeys.ITEM_GROUP,
                 new Identifier("minecraft", "tools_and_utilities"))).register(entries -> entries.add(BOARD));
         MasterRegistry.register();
+        CombatData.register();
         Duels.register();
     }
 }

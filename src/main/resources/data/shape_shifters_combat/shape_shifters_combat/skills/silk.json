@@ -1,0 +1,20 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.silk"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.silk.description",
+    "args": [
+      "params.damage",
+      "params.root_ticks",
+      "params.drain"
+    ]
+  },
+  "kind": "silk",
+  "charge": 4,
+  "params": {
+    "damage": 75,
+    "root_ticks": 30,
+    "drain": 1
+  }
+}

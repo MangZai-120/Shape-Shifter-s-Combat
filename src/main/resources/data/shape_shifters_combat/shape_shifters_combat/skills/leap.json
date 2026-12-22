@@ -1,0 +1,21 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.leap"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.leap.description",
+    "args": [
+      "params.radius",
+      "params.damage",
+      "rules.root_immunity_ticks",
+      "params.rooted"
+    ]
+  },
+  "kind": "leap",
+  "charge": 2,
+  "params": {
+    "damage": 120,
+    "rooted": 200,
+    "radius": 3
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.spring"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.spring.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "healing",
+  "icon": "minecraft:golden_apple",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "cast",
+      "actions": [
+        {
+          "op": "heal_percent",
+          "amount": 12
+        }
+      ]
+    }
+  ]
+}

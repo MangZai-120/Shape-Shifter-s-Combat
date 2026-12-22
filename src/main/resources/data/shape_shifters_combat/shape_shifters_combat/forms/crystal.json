@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.crystal"
+  },
+  "price": 3,
+  "health": 181,
+  "attack": 25,
+  "reach": "ranged",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:song",
+  "skill": "shape_shifters_combat:chime",
+  "style": "shape_shifters_combat:crystal"
+}

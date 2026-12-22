@@ -1,0 +1,33 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.brood"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.brood.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.0.actions.1.amount"
+    ]
+  },
+  "type": "summoning",
+  "icon": "minecraft:bone",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "when": {
+        "actor": "summon"
+      },
+      "actions": [
+        {
+          "op": "hp_percent",
+          "amount": 18
+        },
+        {
+          "op": "attack_percent",
+          "amount": 15
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ package net.jackcooper.shape_shifters_combat.server;
 
 import net.jackcooper.shape_shifters_combat.Wire;
 import net.jackcooper.shape_shifters_combat.Wire.GuestStatus;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.master.MasterEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -32,6 +33,7 @@ final class Room {
     private final Map<UUID, Query> queries = new HashMap<>();
     private long startsAt = -1;
     private Match match;
+    private final Map<UUID, Catalog> delivered = new HashMap<>();
 
     Room(MinecraftServer server, MasterEntity master) {
         this.server = server;
@@ -57,6 +59,7 @@ final class Room {
         boolean transfer = host().equals(player);
         members.remove(player);
         notices.remove(player);
+        delivered.remove(player);
         queries.remove(player);
         if (members.isEmpty()) return;
         if (match != null) {
@@ -77,7 +80,7 @@ final class Room {
         invitations.clear();
         notices.clear();
         queries.clear();
-        match = new Match(players);
+        match = new Match(players, CombatData.forServer(server));
         for (ServerPlayerEntity player : players) send(player, true);
     }
 
@@ -131,8 +134,10 @@ final class Room {
 
     void send(ServerPlayerEntity player, boolean open) {
         UUID viewer = player.getUuid();
+        Catalog book = match == null ? CombatData.forServer(server) : match.catalog;
+        Catalog initial = delivered.put(viewer, book) != book || open ? book : null;
         if (match != null) {
-            Wire.send(player, id, open, null, match.view(viewer));
+            Wire.send(player, id, open, null, match.view(viewer), initial);
             return;
         }
         long now = now();
@@ -141,7 +146,7 @@ final class Room {
         Text message = note != null && note.expires() > now ? note.text() : Text.empty();
         Wire.Lobby lobby = new Wire.Lobby(members.get(host()), List.copyOf(members.values()), directory(player, now),
                 seconds, masterId != null, message);
-        Wire.send(player, id, open, lobby, null);
+        Wire.send(player, id, open, lobby, null, initial);
     }
 
     private Wire.Directory directory(ServerPlayerEntity viewer, long now) {

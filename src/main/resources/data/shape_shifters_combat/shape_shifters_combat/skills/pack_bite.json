@@ -1,0 +1,11 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.pack_bite"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.pack_bite.description"
+  },
+  "kind": "pack_bite",
+  "charge": 0,
+  "params": {}
+}

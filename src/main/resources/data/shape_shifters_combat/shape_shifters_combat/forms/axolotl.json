@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.axolotl"
+  },
+  "price": 1,
+  "health": 208,
+  "attack": 17,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:tide",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:bubble",
+  "style": "shape_shifters_combat:axolotl"
+}

@@ -10,17 +10,8 @@ public final class Board {
     public static final int SLOTS = HOME + 8;
     public static final int SHOP_SIZE = 5;
     public static final int MAX_LEVEL = 6;
-    public static final int LIFE = 30;
     public static final int STEP_TICKS = 10;
     public static final float STEP_SECONDS = STEP_TICKS / 20f;
-    public static final int FIGHT_SECONDS = 30;
-    public static final int TAUNT_TICKS = 3 * 20;
-    private static final int[][] SHOP_CHANCES = {
-            {62, 32, 6, 0},
-            {45, 36, 17, 2},
-            {28, 36, 27, 9},
-            {14, 28, 36, 22}
-    };
     public static final int[][] NEIGHBORS = new int[SIZE][];
 
     static {
@@ -31,21 +22,6 @@ public final class Board {
     }
 
     private Board() {}
-
-    /** Percentage of a single shop slot rolling the given cost (1 to 4). */
-    public static int shopChance(int level, int tier) {
-        return SHOP_CHANCES[level - 3][tier - 1];
-    }
-
-    public static int shopTier(int level, int roll) {
-        if (roll < 0 || roll >= 100) throw new IllegalArgumentException("Invalid shop roll: " + roll);
-        int[] chances = SHOP_CHANCES[level - 3];
-        for (int i = 0; i < chances.length; i++) {
-            if (roll < chances[i]) return i + 1;
-            roll -= chances[i];
-        }
-        throw new IllegalStateException("Incomplete shop chances for level " + level);
-    }
 
     public static int mirror(int i) { return SIZE - 1 - i; }
     public static int row(int i) { return 2 * (i / 9) + (i % 9 >= 5 ? 1 : 0); }
@@ -91,6 +67,4 @@ public final class Board {
         }
         return path;
     }
-
-    public static int xpNeeded(int level) { return level == MAX_LEVEL ? 0 : 4 * (level - 1); }
 }

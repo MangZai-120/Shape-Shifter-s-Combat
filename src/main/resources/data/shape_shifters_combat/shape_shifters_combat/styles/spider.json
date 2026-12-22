@@ -1,0 +1,7 @@
+{
+  "preset": "spider",
+  "voice": "minecraft:entity.spider.ambient",
+  "pitch": 1.0,
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_spider_3.json",
+  "motion": "spider"
+}

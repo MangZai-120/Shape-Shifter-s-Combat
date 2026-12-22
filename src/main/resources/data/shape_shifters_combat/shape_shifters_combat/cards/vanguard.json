@@ -1,0 +1,30 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.vanguard"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.vanguard.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.0.actions.0.ticks"
+    ]
+  },
+  "type": "defense",
+  "icon": "minecraft:iron_chestplate",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "start",
+      "when": {
+        "reach": "melee"
+      },
+      "actions": [
+        {
+          "op": "shield_percent",
+          "amount": 12,
+          "ticks": 100
+        }
+      ]
+    }
+  ]
+}

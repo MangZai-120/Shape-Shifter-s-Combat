@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.bough"
+  },
+  "price": 2,
+  "health": 274,
+  "attack": 18,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:roots",
+  "style": "shape_shifters_combat:bough"
+}

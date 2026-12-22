@@ -1,0 +1,7 @@
+{
+  "preset": "allay",
+  "voice": "minecraft:entity.allay.ambient_without_item",
+  "pitch": 1.0,
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_allay_sp.json",
+  "motion": "allay"
+}

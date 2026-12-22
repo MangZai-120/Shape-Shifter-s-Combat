@@ -1,0 +1,35 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.eclipse"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.eclipse.description",
+    "args": [
+      "params.damage",
+      "params.missing_hp",
+      "effects.0.actions.0.amount",
+      "rules.shield_ticks"
+    ]
+  },
+  "kind": "eclipse",
+  "charge": 4,
+  "params": {
+    "damage": 80,
+    "missing_hp": 15
+  },
+  "effects": [
+    {
+      "on": "hurt",
+      "when": {
+        "hp_at_most": 50
+      },
+      "once": "piece",
+      "actions": [
+        {
+          "op": "shield_percent",
+          "amount": 16
+        }
+      ]
+    }
+  ]
+}

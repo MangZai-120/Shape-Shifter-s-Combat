@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.sp_fox"
+  },
+  "short_name": {
+    "key": "shape_shifters_combat.form.sp_fox.short"
+  },
+  "price": 3,
+  "health": 265,
+  "attack": 26,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:ring",
+  "style": "shape_shifters_combat:sp_fox"
+}

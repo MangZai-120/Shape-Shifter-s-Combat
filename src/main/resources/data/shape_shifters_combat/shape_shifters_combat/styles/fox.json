@@ -1,0 +1,7 @@
+{
+  "preset": "fox",
+  "voice": "minecraft:entity.fox.ambient",
+  "pitch": 1.0,
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_familiar_fox_3.json",
+  "motion": "feral"
+}

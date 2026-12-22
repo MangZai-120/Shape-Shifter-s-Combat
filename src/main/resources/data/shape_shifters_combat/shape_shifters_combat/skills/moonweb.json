@@ -1,0 +1,27 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.moonweb"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.moonweb.description",
+    "args": [
+      "params.damage",
+      "params.root_ticks",
+      "params.radius",
+      "params.count",
+      "params.secondary",
+      "rules.root_immunity_ticks",
+      "params.spread_ticks"
+    ]
+  },
+  "kind": "moonweb",
+  "charge": 3,
+  "params": {
+    "damage": 80,
+    "root_ticks": 30,
+    "count": 2,
+    "radius": 2,
+    "secondary": 65,
+    "spread_ticks": 20
+  }
+}

@@ -1,34 +1,60 @@
 package net.jackcooper.shape_shifters_combat.game;
 
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
 
-public enum Bond {
-    TIDE(0x6bdbe8),
-    GROVE(0xa5e16d),
-    DUSK(0xc3a2fd),
-    DAWN(0xffbc66),
-    WARD(0x70bedf),
-    HUNT(0xfd8878),
-    ARC(0xd8aaff),
-    SONG(0xf7db8e);
-
-    public final String translationKey = "shape_shifters_combat.bond." + name().toLowerCase(Locale.ROOT);
-    public final String descriptionKey = translationKey + ".description";
+public final class Bond {
+    public record Tier(int count, List<Effect> effects) {}
+    public final String id, thresholds;
+    public final Text name, description;
     public final int color;
+    public final Identifier icon;
+    public final List<Tier> tiers;
 
-    Bond(int color) {
-        this.color = color;
+    Bond(String id, Definition d) {
+        d.fields("name","description","color","icon","tiers");
+        this.id = id;
+        name = d.text("name");
+        description = d.text("description");
+        icon = d.asset("icon");
+        String rgb = d.string("color");
+        if (!rgb.matches("#[a-fA-F0-9]{6}")) throw d.error("expected color #RRGGBB");
+        color = Integer.parseInt(rgb.substring(1), 16);
+        List<Tier> entries = new ArrayList<>();
+        int previous = 0;
+        for (Definition tier : d.children("tiers", 1, Board.MAX_LEVEL)) {
+            tier.fields("count","effects");
+            previous = tier.integer("count", previous + 1, Board.MAX_LEVEL);
+            var effects = Effect.read(tier);
+            if (effects.isEmpty()) throw tier.error("missing effects");
+            entries.add(new Tier(previous, effects));
+        }
+        tiers = List.copyOf(entries);
+        thresholds = tiers.stream().map(t -> Integer.toString(t.count())).collect(Collectors.joining(" / "));
+    }
+
+    public int next(int n) {
+        for (var tier : tiers) if (n < tier.count) return tier.count;
+        return 0;
+    }
+
+    public List<Effect> active(int n) {
+        for (int i = tiers.size() - 1; i >= 0; i--) if (n >= tiers.get(i).count) return tiers.get(i).effects;
+        return List.of();
     }
 
     public static Map<Bond, Integer> count(Piece[] pieces) {
-        Map<Bond, Integer> counts = new EnumMap<>(Bond.class);
-        EnumSet<Form> seen = EnumSet.noneOf(Form.class);
+        Map<Bond, Integer> counts = new LinkedHashMap<>();
+        var seen = new HashSet<Form>();
         for (int i = 0; i < Board.HOME; i++) {
             Piece p = pieces[i];
-            if (p == null || !seen.add(p.form())) continue;
+            if (p == null || p.form().summon() || !seen.add(p.form())) continue;
             counts.merge(p.form().clan, 1, Integer::sum);
             counts.merge(p.form().role, 1, Integer::sum);
         }

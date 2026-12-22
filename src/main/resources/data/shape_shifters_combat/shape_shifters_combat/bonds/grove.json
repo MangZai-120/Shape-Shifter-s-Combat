@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.grove"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.grove.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#a5e16d",
+  "icon": "minecraft:oak_sapling",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "hp_percent",
+              "amount": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "hp_percent",
+              "amount": 40
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.weaver"
+  },
+  "price": 3,
+  "health": 206,
+  "attack": 32,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:moonweb",
+  "style": "shape_shifters_combat:weaver"
+}

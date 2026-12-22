@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.jumper"
+  },
+  "price": 2,
+  "health": 174,
+  "attack": 32,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:leap",
+  "style": "shape_shifters_combat:jumper"
+}

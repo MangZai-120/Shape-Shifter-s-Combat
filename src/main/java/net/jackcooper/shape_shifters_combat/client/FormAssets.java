@@ -20,49 +20,27 @@ record FormAssets(Identifier model, Identifier texture, Map<String, String> extr
     private static final String ADDON = "ssc_addon";
 
     static FormAssets load(ResourceManager resources, Form form) {
-        Identifier config = configId(form);
+        Identifier config = form.style.model();
         try (Reader reader = resources.getResourceOrThrow(config).getReader()) {
             JsonObject file = JsonParser.parseReader(reader).getAsJsonObject();
             JsonObject rig = JsonHelper.getObject(file, "animation_system_config", new JsonObject());
             Map<String, String> extra = new HashMap<>();
             JsonHelper.getObject(rig, "extra_parts_map", new JsonObject()).entrySet()
                     .forEach(entry -> extra.put(entry.getKey(), entry.getValue().getAsString()));
-            Motions motion = switch (form) {
-                case AXOLOTL, ALING, ABYSS -> Motions.AXOLOTL;
-                case OCELOT, FOX, SNOW, WOLF, NOVA, FROST, SAND, DREAM, SPIRIT, SP_FOX, RED -> Motions.FERAL;
-                case BAT, BAT_LORD -> Motions.BAT;
-                case ALLAY -> Motions.ALLAY;
-                case CRYSTAL, FALLEN -> Motions.ADDON_ALLAY;
-                case SPIDER, JUMPER, WEAVER -> Motions.SPIDER;
-                case BOUGH, ORCAFIS -> Motions.BLOCKBENCH;
-                case WOLF_PUP, VEX -> throw new IllegalArgumentException("Vanilla summon has no SSC form: " + form);
-            };
+            Motions motion = Motions.valueOf(form.style.motion().name());
+            var style = form.style;
             return new FormAssets(new Identifier(JsonHelper.getString(file, "model")),
-                    new Identifier(JsonHelper.getString(file, "texture")), Map.copyOf(extra),
-                    motion.idle, motion.walk, motion.attack, motion.cast,
+                    style.texture() != null ? style.texture() : new Identifier(JsonHelper.getString(file, "texture")), Map.copyOf(extra),
+                    style.idle() != null ? style.idle() : motion.idle,
+                    style.walk() != null ? style.walk() : motion.walk,
+                    style.attack() != null ? style.attack() : motion.attack,
+                    style.cast() != null ? style.cast() : motion.cast,
                     motion == Motions.BLOCKBENCH ? null : optional(file, "fullbright_texture"),
                     optional(file, "overlay"), optional(file, "emissive_overlay"),
                     motion == Motions.BLOCKBENCH ? new Identifier(JsonHelper.getString(file, "animations")) : null, rig);
         } catch (IOException | RuntimeException cause) {
-            throw new IllegalStateException("Cannot read " + config + " for " + form.path, cause);
+            throw new IllegalStateException("Cannot read " + config + " for " + form.id, cause);
         }
-    }
-
-    private static Identifier configId(Form form) {
-        String namespace = switch (form) {
-            case AXOLOTL, OCELOT, BAT, FOX, ALLAY, SPIDER, SNOW, WOLF -> SSC;
-            default -> ADDON;
-        };
-        // SSCA kept the old Origin paths when it renamed the playable forms.
-        String path = switch (form) {
-            case CRYSTAL -> "allay_sp";
-            case FALLEN -> "fallen_allay_sp";
-            case SP_FOX -> "familiar_fox_sp";
-            case ABYSS -> "axolotl_sp";
-            case SAND -> "golden_sandstorm_sp";
-            default -> form.path;
-        };
-        return new Identifier(namespace, "ssc_form_model/origins.origin." + namespace + ".form_" + path + ".json");
     }
 
     private static Identifier optional(JsonObject file, String field) {

@@ -1,0 +1,26 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.salvage"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.salvage.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:grindstone",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "sell",
+      "once": "player",
+      "actions": [
+        {
+          "op": "gold",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

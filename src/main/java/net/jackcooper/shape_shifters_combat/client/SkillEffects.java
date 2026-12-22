@@ -49,7 +49,7 @@ final class SkillEffects {
 
     private record Impact(int cell, Form form, boolean skill, float start) {}
     private record Recovery(int id, int amount, float start) {}
-    private static final Comparator<Unit> BY_FORM = Comparator.comparing(u -> u.piece().form());
+    private static final Comparator<Unit> BY_FORM = Comparator.comparing(u -> u.piece().form().id);
     private final List<Unit> missiles = new ArrayList<>();
     private final List<Impact> impacts = new ArrayList<>();
     private final List<Recovery> recoveries = new ArrayList<>();
@@ -72,7 +72,7 @@ final class SkillEffects {
             if (u.aim() < 0 || u.healing()) continue;
             Form form = u.piece().form();
             if (form.range > 1) missiles.add(u);
-            if (form == Form.RED && u.skill()) {
+            if (form.skill == Form.Skill.FIREBALL && u.skill()) {
                 // Project each hit onto the straight flight path. Empty hexes and allied
                 // units take travel time but never produce an explosion.
                 int lengthSquared = Board.dot(u.cell(), u.aim(), u.aim());
@@ -82,7 +82,7 @@ final class SkillEffects {
                 }
                 continue;
             }
-            impacts.add(new Impact(u.aim(), form, u.skill(), time + (form == Form.FALLEN ? ARROW_CONTACT : CONTACT)));
+            impacts.add(new Impact(u.aim(), form, u.skill(), time + (form.look == Form.Look.FALLEN ? ARROW_CONTACT : CONTACT)));
         }
         missiles.sort(BY_FORM);
     }
@@ -102,7 +102,7 @@ final class SkillEffects {
         for (Unit u : units) {
             Unit previous = u.id() < last.size() ? last.get(u.id()) : u;
             Form form = u.piece().form();
-            int from = form == Form.SPIRIT && u.skill() ? u.cell() : previous.cell();
+            int from = form.skill == Form.Skill.BLINK && u.skill() ? u.cell() : previous.cell();
             float travel = Court.travel(u, progress);
             float x = MathHelper.lerp(travel, Board.x(from), Board.x(u.cell()));
             float z = MathHelper.lerp(travel, Garden.z(from), Garden.z(u.cell()));
@@ -145,7 +145,7 @@ final class SkillEffects {
             }
             if (progress >= 1) continue;
             if (u.id() >= last.size() && form.summon()) {
-                int color = form == Form.WOLF_PUP ? 0xffd582 : 0x96a4ff;
+                int color = form.look == Form.Look.WOLF_PUP ? 0xffd582 : 0x96a4ff;
                 circle(entry, light, x, .055f, z, .48f + .34f * progress, .09f, fade(color, progress));
                 burst(entry, light, x, .1f, z, progress, .62f, color);
             }
@@ -161,7 +161,7 @@ final class SkillEffects {
 
         if (soulFire) flames(entry, buffers.getBuffer(SOUL), units, last, progress, elapsedTicks, time);
         for (Unit u : missiles) {
-            if (u.piece().form() == Form.FALLEN) arrow(matrices, buffers, u, progress * STEP);
+            if (u.piece().form().look == Form.Look.FALLEN) arrow(matrices, buffers, u, progress * STEP);
             else projectile(entry, buffers, u, progress);
         }
         for (Impact hit : impacts) impact(entry, buffers, hit, time);
@@ -188,7 +188,7 @@ final class SkillEffects {
                 }
             }
             if (u.burnTicks() > elapsedTicks) {
-                if (u.piece().form() == Form.SPIRIT && u.skill()) {
+                if (u.piece().form().skill == Form.Skill.BLINK && u.skill()) {
                     x = Board.x(u.cell());
                     z = Garden.z(u.cell());
                 }
@@ -238,7 +238,7 @@ final class SkillEffects {
 
     static boolean taunted(Unit u, float progress) {
         return u.tauntTicks() > progress * Board.STEP_TICKS
-                && (u.tauntTicks() < Board.TAUNT_TICKS || progress * STEP >= CONTACT);
+                && (u.tauntTicks() < u.tauntDuration() || progress * STEP >= CONTACT);
     }
 
     private static void cast(MatrixStack.Entry m, VertexConsumer out, Unit u, Unit previous, float p) {
@@ -246,7 +246,7 @@ final class SkillEffects {
         float x = Board.x(u.cell()), z = Garden.z(u.cell());
         int aim = u.aim();
         float windup = Math.min(1, p * STEP / CONTACT);
-        switch (form.skill) {
+        switch (form.ability.visual) {
             case TAUNT -> {
                 int color = fade(0x61edff, windup < 1 ? .64f - windup * .54f : (p * STEP - CONTACT) / (STEP - CONTACT));
                 byte[] edges = AREA_EDGES[aim];
@@ -257,7 +257,7 @@ final class SkillEffects {
                 circle(m, out, waveX, .14f, waveZ, .45f + windup * .55f, .12f, color);
             }
             case FLARE, FIREBALL, PRESSURE -> {
-                int tint = form == Form.ABYSS ? 0x368fff : 0xff993f;
+                int tint = form.ability.visual == Form.Skill.PRESSURE ? 0x368fff : 0xff993f;
                 int color = fade(tint, windup < 1 ? .60f - windup * .52f : (p * STEP - CONTACT) / (STEP - CONTACT));
                 byte[] edges = AREA_EDGES[aim];
                 rim(m, out, aim, edges[aim], 1, color);
@@ -266,7 +266,7 @@ final class SkillEffects {
                     if (cell != aim) rim(m, out, cell, 63, .44f, fade(0x7ffaff, windup));
                 }
                 if (windup < 1) rim(m, out, aim, 63, .84f - windup * .48f, color);
-                if (form == Form.ABYSS) {
+                if (form.ability.visual == Form.Skill.PRESSURE) {
                     circle(m, out, Board.x(aim), .12f, Garden.z(aim), 2.4f - windup * 2, .10f, color);
                     for (int cell : u.trajectory()) {
                         sprite(m, out, Board.x(cell), .22f + 1.72f * (1 - windup), Garden.z(cell), .4f, color);
@@ -295,18 +295,18 @@ final class SkillEffects {
                 rim(m, out, aim, 63, .75f - windup * .38f, fade(0xff445a, p));
             }
             case SILK, SNOWBALL, MOONWEB -> {
-                int hue = form == Form.WEAVER ? 0xd181ff : form == Form.SNOW ? 0x8beaff : 0xffefd3;
+                int hue = form.look == Form.Look.WEAVER ? 0xd181ff : form.look == Form.Look.SNOW ? 0x8beaff : 0xffefd3;
                 rim(m, out, aim, 63, .94f - windup * .36f, fade(hue, p));
-                if (form == Form.SPIDER) thread(m, out, u.cell(), aim, p, hue);
+                if (form.ability.visual == Form.Skill.SILK) thread(m, out, u.cell(), aim, p, hue);
                 for (int cell : u.trajectory()) {
                     thread(m, out, aim, cell, p, hue);
                     rim(m, out, cell, 63, .39f + windup * .34f, fade(hue, p));
                 }
             }
             case POUNCE, LEAP -> {
-                int tint = form == Form.JUMPER ? 0xdab4ff : 0xffbb55;
+                int tint = form.skill == Form.Skill.LEAP ? 0xdab4ff : 0xffbb55;
                 if (windup < 1) rim(m, out, aim, 63, 1.12f - windup * .7f, fade(tint, .12f));
-                if (form == Form.JUMPER) {
+                if (form.skill == Form.Skill.LEAP) {
                     if (previous.cell() != u.cell()) thread(m, out, previous.cell(), u.cell(), p, tint);
                     if (windup >= 1) burst(m, out, x, .05f, z, (p - .68f) / .32f, .84f, tint);
                 }
@@ -314,7 +314,7 @@ final class SkillEffects {
             case BUBBLE, MEND -> {
                 int focus = u.healing() ? aim : u.cell();
                 if (windup < 1) rim(m, out, focus, 63, .96f - windup * .36f, 0xcd6affe0);
-                if (form == Form.AXOLOTL) {
+                if (form.ability.visual == Form.Skill.BUBBLE) {
                     circle(m, out, x, .12f + .92f * p, z, .75f, .08f, fade(0x75edff, p));
                     for (int cell : u.trajectory()) thread(m, out, u.cell(), cell, p, 0x83eeff);
                 }
@@ -331,20 +331,20 @@ final class SkillEffects {
                 }
             }
             case TRANSFUSE, NIGHTMARE, ECLIPSE -> {
-                int tint = form == Form.DREAM ? 0xbf79ff : form == Form.NOVA ? 0xffdf90 : 0xff557e;
+                int tint = form.look == Form.Look.DREAM ? 0xbf79ff : form.look == Form.Look.NOVA ? 0xffdf90 : 0xff557e;
                 if (windup < 1) rim(m, out, aim, 63, .92f - .32f * windup, fade(tint, .12f));
                 thread(m, out, aim, u.cell(), p, tint);
-                if (form == Form.NOVA)
+                if (form.look == Form.Look.NOVA)
                     circle(m, out, x, .15f, z, 1.25f - .94f * p, .13f, fade(tint, p));
                 for (int cell : u.trajectory()) thread(m, out, u.cell(), cell, p, 0xff98c1);
             }
             case RIPPLE, CHIME -> {
                 int from = u.cell();
-                int hue = form == Form.CRYSTAL ? 0xe9baff : 0x60ffe1;
+                int hue = form.look == Form.Look.CRYSTAL ? 0xe9baff : 0x60ffe1;
                 for (int cell : u.trajectory()) {
                     if (from != cell) thread(m, out, from, cell, p, hue);
                     circle(m, out, Board.x(cell), .09f, Garden.z(cell), .22f + .65f * p, .065f, fade(hue, p));
-                    if (form == Form.ALING) from = cell;
+                    if (form.look == Form.Look.ALING) from = cell;
                     else burst(m, out, Board.x(cell), .74f, Garden.z(cell), p, .64f, hue);
                 }
             }
@@ -371,10 +371,10 @@ final class SkillEffects {
                 }
             }
             case PACK, CALL_VEX -> {
-                int center = form == Form.WOLF ? u.cell() : aim;
-                int hue = form == Form.WOLF ? 0xffd582 : 0x96a4ff;
+                int center = form.ability.visual == Form.Skill.PACK ? u.cell() : aim;
+                int hue = form.ability.visual == Form.Skill.PACK ? 0xffd582 : 0x96a4ff;
                 rim(m, out, center, 63, .55f + p * .43f, fade(hue, p));
-                if (form == Form.WOLF) thread(m, out, u.cell(), aim, p, 0xff8a55);
+                if (form.ability.visual == Form.Skill.PACK) thread(m, out, u.cell(), aim, p, 0xff8a55);
             }
             case RING, PACK_BITE, VEX_STRIKE -> { }
         }
@@ -407,9 +407,9 @@ final class SkillEffects {
         float x = MathHelper.lerp(t, Board.x(u.cell()), Board.x(u.aim()));
         float z = MathHelper.lerp(t, Garden.z(u.cell()), Garden.z(u.aim()));
         float height = .8f + .62f * 4 * t * (1 - t);
-        switch (form) {
+        switch (form.look) {
             case SNOW, FROST -> {
-                int frost = form == Form.SNOW ? 0xe0ffffff : 0xea7bdcff;
+                int frost = form.look == Form.Look.SNOW ? 0xe0ffffff : 0xea7bdcff;
                 sprite(m, buffers.getBuffer(SNOWBALL), x, height, z, u.skill() ? .73f : .56f, frost);
             }
             case RED -> {
@@ -421,8 +421,8 @@ final class SkillEffects {
             }
             case FOX -> fire(m, buffers.getBuffer(FIRE), u, progress);
             case ALLAY, CRYSTAL, ALING -> {
-                int color = form == Form.CRYSTAL ? 0xffd49dff : 0xff69f5ff;
-                RenderLayer layer = form == Form.CRYSTAL ? CRYSTAL : form == Form.ALLAY ? STAR : BUBBLE;
+                int color = form.look == Form.Look.CRYSTAL ? 0xffd49dff : 0xff69f5ff;
+                RenderLayer layer = form.look == Form.Look.CRYSTAL ? CRYSTAL : form.look == Form.Look.ALLAY ? STAR : BUBBLE;
                 rotated(m, buffers.getBuffer(layer), x, height, z, .61f, t * 4, color);
             }
             default -> { }
@@ -431,7 +431,7 @@ final class SkillEffects {
 
     private static void trail(MatrixStack.Entry m, VertexConsumer out, Unit u, float t) {
         if (t > 1) return;
-        int color = switch (u.piece().form()) {
+        int color = switch (u.piece().form().look) {
             case SNOW -> 0xffffff;
             case FROST -> 0x7bdcff;
             case CRYSTAL -> 0xd49dff;
@@ -440,7 +440,7 @@ final class SkillEffects {
             default -> 0;
         };
         if (color == 0) return;
-        if (u.piece().form() == Form.RED) {
+        if (u.piece().form().look == Form.Look.RED) {
             float x = MathHelper.lerp(t, Board.x(u.cell()), Board.x(u.aim()));
             float z = MathHelper.lerp(t, Garden.z(u.cell()), Garden.z(u.aim()));
             seal(m, out, x, .8f + .62f * 4 * t * (1 - t), z, t * 2.1f, .49f, 0xedff9826);
@@ -482,13 +482,13 @@ final class SkillEffects {
         float age = (time - hit.start()) / .34f;
         if (age < 0 || age >= 1) return;
         float x = Board.x(hit.cell()), z = Garden.z(hit.cell());
-        if (hit.form() == Form.RED && hit.skill()) {
+        if (hit.form().look == Form.Look.RED && hit.skill()) {
             float wave = Math.min(1, age * 2);
             if (wave < 1) {
                 burst(m, out, x, .45f, z, wave, 1.35f, 0xffac41);
                 circle(m, out, x, .12f, z, .24f + wave * 1.8f, .1f, fade(0x6bf7ff, wave));
             }
-        } else if (hit.form() == Form.ORCAFIS && hit.skill()) {
+        } else if (hit.form().look == Form.Look.ORCAFIS && hit.skill()) {
             for (int cell : Board.NEIGHBORS[hit.cell()]) {
                 float dx = Board.x(cell) - x, dz = Garden.z(cell) - z;
                 float rise = MathHelper.sin(age * MathHelper.PI);
@@ -498,7 +498,7 @@ final class SkillEffects {
                         .18f, fade(0x33b7ff, age * age));
             }
             circle(m, out, x, .09f, z, .5f + age * 1.55f, .11f, fade(0x56eaff, age));
-        } else if (hit.form() == Form.SNOW || hit.form() == Form.FROST) {
+        } else if (hit.form().look == Form.Look.SNOW || hit.form().look == Form.Look.FROST) {
             for (int i = 0; i < (hit.skill() ? 16 : 9); i++) {
                 float a = i * 2.4f;
                 float r = (.15f + age * (hit.skill() ? 1.1f : .72f)) * (1 - i % 3 * .14f);
@@ -522,11 +522,11 @@ final class SkillEffects {
 
     private static void impact(MatrixStack.Entry m, VertexConsumerProvider.Immediate buffers, Impact hit, float time) {
         float age = (time - hit.start()) / .34f;
-        if (age < 0 || age >= 1 || hit.form() == Form.SNOW || hit.form() == Form.FROST) return;
+        if (age < 0 || age >= 1 || hit.form().look == Form.Look.SNOW || hit.form().look == Form.Look.FROST) return;
         float x = Board.x(hit.cell()), z = Garden.z(hit.cell());
-        if (hit.form() == Form.ORCAFIS) {
+        if (hit.form().look == Form.Look.ORCAFIS) {
             burst(m, buffers.getBuffer(BUBBLE), x, .32f, z, age, hit.skill() ? 1.35f : .50f, 0xa6f7ff);
-        } else if (hit.form() == Form.RED || hit.form() == Form.FOX) {
+        } else if (hit.form().look == Form.Look.RED || hit.form().look == Form.Look.FOX) {
             var out = buffers.getBuffer(hit.skill() ? SOUL : FIRE);
             for (int i = 0; i < 8; i++) {
                 float a = TURN * i / 8;
@@ -540,7 +540,7 @@ final class SkillEffects {
                 float angle = hit.cell() % 2 == 0 ? .42f : -.42f;
                 rotated(m, slash, x, .73f, z + .25f, hit.skill() ? 1.42f : .98f,
                         angle, hit.skill() ? 0xeaffd688 : 0x93ffffff);
-                if (hit.skill() && (hit.form() == Form.OCELOT || hit.form() == Form.JUMPER)) {
+                if (hit.skill() && (hit.form().look == Form.Look.OCELOT || hit.form().skill == Form.Skill.LEAP)) {
                     rotated(m, slash, x - .12f, .56f, z + .25f, 1.19f, angle, 0xd2ffa752);
                     rotated(m, slash, x + .12f, .90f, z + .25f, 1.19f, angle, 0xd2fff2bf);
                 }
@@ -556,7 +556,7 @@ final class SkillEffects {
         if (age < 0 || age >= 1 || heal.id() >= units.size()) return;
         Unit u = units.get(heal.id());
         if (u.hp() <= 0) return;
-        int from = u.id() < last.size() && !(u.skill() && u.piece().form() == Form.SPIRIT)
+        int from = u.id() < last.size() && !(u.skill() && u.piece().form().skill == Form.Skill.BLINK)
                 ? last.get(u.id()).cell() : u.cell();
         float x = MathHelper.lerp(progress, Board.x(from), Board.x(u.cell()));
         float z = MathHelper.lerp(progress, Garden.z(from), Garden.z(u.cell()));
@@ -587,7 +587,7 @@ final class SkillEffects {
     private static void fire(MatrixStack.Entry m, VertexConsumer out, Unit u, float p) {
         float x = Board.x(u.cell()), z = Garden.z(u.cell());
         float dx = Board.x(u.aim()) - x, dz = Garden.z(u.aim()) - z;
-        boolean foxfire = u.piece().form() == Form.RED && u.skill();
+        boolean foxfire = u.piece().form().look == Form.Look.RED && u.skill();
         for (int i = 4; i >= 0; i--) {
             float t = (foxfire ? p * STEP / CONTACT : p / .69f) - .068f * i;
             if (t < 0 || t > 1) continue;

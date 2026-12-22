@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.orcafis"
+  },
+  "price": 2,
+  "health": 320,
+  "attack": 14,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:tide",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:taunt",
+  "style": "shape_shifters_combat:orcafis"
+}

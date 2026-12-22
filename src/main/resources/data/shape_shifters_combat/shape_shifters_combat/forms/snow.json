@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.snow"
+  },
+  "price": 2,
+  "health": 144,
+  "attack": 27,
+  "reach": "long",
+  "clan": "shape_shifters_combat:tide",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:snowball",
+  "style": "shape_shifters_combat:snow"
+}

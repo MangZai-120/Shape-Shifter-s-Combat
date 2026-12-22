@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.dawn"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.dawn.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#ffbc66",
+  "icon": "minecraft:blaze_powder",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "skill_damage_percent",
+              "amount": 80
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "skill_damage_percent",
+              "amount": 160
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

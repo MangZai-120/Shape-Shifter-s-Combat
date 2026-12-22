@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.nova"
+  },
+  "price": 3,
+  "health": 277,
+  "attack": 27,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:eclipse",
+  "style": "shape_shifters_combat:nova"
+}

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.spirit"
+  },
+  "price": 4,
+  "health": 244,
+  "attack": 34,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:blink",
+  "style": "shape_shifters_combat:spirit"
+}

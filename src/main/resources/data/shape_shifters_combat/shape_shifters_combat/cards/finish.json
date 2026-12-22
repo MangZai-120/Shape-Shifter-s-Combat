@@ -1,0 +1,29 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.finish"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.finish.description",
+    "args": [
+      "effects.0.when.enemy_hp_below",
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:spectral_arrow",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "damage",
+      "when": {
+        "enemy_hp_below": 50
+      },
+      "actions": [
+        {
+          "op": "damage_percent",
+          "amount": 18
+        }
+      ]
+    }
+  ]
+}

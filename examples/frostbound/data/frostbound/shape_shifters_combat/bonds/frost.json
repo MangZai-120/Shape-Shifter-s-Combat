@@ -1,0 +1,42 @@
+{
+  "name": {
+    "zh_cn": "霜盟",
+    "en_us": "Frost"
+  },
+  "description": {
+    "zh_cn": "上阵1/2种霜盟棋子时，生命提高10%/20%。",
+    "en_us": "Field 1/2 distinct Frost forms for 10%/20% more HP."
+  },
+  "icon": "minecraft:packed_ice",
+  "color": "#9EEDFF",
+  "tiers": [
+    {
+      "count": 1,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "hp_percent",
+              "amount": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "hp_percent",
+              "amount": 20
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

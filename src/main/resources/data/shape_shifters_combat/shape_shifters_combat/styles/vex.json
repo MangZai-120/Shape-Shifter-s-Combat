@@ -1,0 +1,5 @@
+{
+  "preset": "vex",
+  "voice": "minecraft:entity.vex.charge",
+  "pitch": 1.0
+}

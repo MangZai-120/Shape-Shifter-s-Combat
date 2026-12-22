@@ -31,7 +31,7 @@ final class BlockbenchMotion {
     BlockbenchMotion(Form form, ResourceManager resources, Identifier animations, Map<String, GeoBone> bones) {
         JsonObject clips = FileLoader.loadFile(animations, resources).getAsJsonObject("animations");
         Map<String, Integer> offsets = new LinkedHashMap<>();
-        orcafis = form == Form.ORCAFIS;
+        orcafis = form.look == Form.Look.ORCAFIS;
         idle = new Clip(clips, orcafis ? "idle" : "idle_ctrl", offsets);
         walk = new Clip(clips, orcafis ? "walk" : "walk_ctrl", offsets);
         strike = new Clip(clips, orcafis ? "attack" : "tail_attack_1", offsets);

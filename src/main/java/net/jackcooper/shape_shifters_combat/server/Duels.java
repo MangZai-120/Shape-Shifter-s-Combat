@@ -205,7 +205,7 @@ public final class Duels {
         }
         room.leave(id);
         if (room.members.isEmpty()) ROOMS.remove(room.id);
-        if (close) Wire.send(player, room.id, false, null, null);
+        if (close) Wire.send(player, room.id, false, null, null, null);
         return 1;
     }
 

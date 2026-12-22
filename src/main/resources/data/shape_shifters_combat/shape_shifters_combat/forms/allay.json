@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.allay"
+  },
+  "price": 1,
+  "health": 123,
+  "attack": 17,
+  "reach": "ranged",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:song",
+  "skill": "shape_shifters_combat:mend",
+  "style": "shape_shifters_combat:allay"
+}

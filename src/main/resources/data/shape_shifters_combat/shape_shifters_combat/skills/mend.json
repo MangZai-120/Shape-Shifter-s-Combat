@@ -1,0 +1,21 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.mend"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.mend.description",
+    "args": [
+      "params.normal",
+      "params.heal",
+      "rules.shield_ticks",
+      "params.shield_limit"
+    ]
+  },
+  "kind": "mend",
+  "charge": 3,
+  "params": {
+    "heal": 260,
+    "normal": 120,
+    "shield_limit": 12
+  }
+}

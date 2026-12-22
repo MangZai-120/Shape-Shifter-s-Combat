@@ -1,0 +1,37 @@
+{
+  "name": {
+    "zh_cn": "冰铃回响",
+    "en_us": "Ice Echo"
+  },
+  "description": {
+    "zh_cn": "额外造成80%攻击伤害，获得10%生命护盾3秒，并召唤一只恼鬼。",
+    "en_us": "Deal 80% bonus ATK, gain a 10% HP shield for 3s and call a Vex."
+  },
+  "kind": "custom",
+  "visual": "snowball",
+  "charge": 3,
+  "effects": [
+    {
+      "on": "cast",
+      "actions": [
+        {
+          "op": "damage",
+          "target": "enemy",
+          "amount": 80
+        },
+        {
+          "op": "shield_percent",
+          "target": "self",
+          "amount": 10,
+          "ticks": 60
+        },
+        {
+          "op": "summon",
+          "target": "enemy",
+          "form": "shape_shifters_combat:vex",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

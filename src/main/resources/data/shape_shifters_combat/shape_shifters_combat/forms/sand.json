@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.sand"
+  },
+  "short_name": {
+    "key": "shape_shifters_combat.form.sand.short"
+  },
+  "price": 4,
+  "health": 241,
+  "attack": 43,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:sandstorm",
+  "style": "shape_shifters_combat:sand"
+}

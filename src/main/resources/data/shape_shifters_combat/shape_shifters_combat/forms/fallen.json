@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.fallen"
+  },
+  "short_name": {
+    "key": "shape_shifters_combat.form.fallen.short"
+  },
+  "price": 3,
+  "health": 175,
+  "attack": 24,
+  "reach": "ranged",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:call_vex",
+  "style": "shape_shifters_combat:fallen"
+}

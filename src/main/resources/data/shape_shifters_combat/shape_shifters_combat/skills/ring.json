@@ -1,0 +1,28 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.ring"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.ring.description",
+    "args": [
+      "params.duration_ticks",
+      "params.extend_ticks",
+      "params.max_ticks",
+      "params.shield",
+      "params.cap",
+      "rules.shield_ticks"
+    ]
+  },
+  "kind": "ring",
+  "charge": 3,
+  "params": {
+    "duration_ticks": 60,
+    "max_ticks": 100,
+    "extend_ticks": 20,
+    "pulse_ticks": 10,
+    "damage": 40,
+    "burn_ticks": 60,
+    "shield": 6,
+    "cap": 3
+  }
+}

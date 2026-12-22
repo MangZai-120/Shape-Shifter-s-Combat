@@ -1,0 +1,14 @@
+{
+  "name": {
+    "zh_cn": "霜卫",
+    "en_us": "Frost Guard"
+  },
+  "price": 2,
+  "health": 226,
+  "attack": 22,
+  "reach": "melee",
+  "clan": "frostbound:frost",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:pack",
+  "style": "shape_shifters_combat:bough"
+}

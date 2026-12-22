@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.bat_lord"
+  },
+  "price": 2,
+  "health": 188,
+  "attack": 28,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:song",
+  "skill": "shape_shifters_combat:transfuse",
+  "style": "shape_shifters_combat:bat_lord"
+}

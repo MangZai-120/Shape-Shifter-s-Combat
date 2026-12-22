@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.wolf_pup"
+  },
+  "price": 0,
+  "health": 58,
+  "attack": 9,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:pack_bite",
+  "style": "shape_shifters_combat:wolf_pup"
+}

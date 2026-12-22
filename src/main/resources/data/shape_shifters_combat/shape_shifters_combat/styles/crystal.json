@@ -1,0 +1,7 @@
+{
+  "preset": "crystal",
+  "voice": "minecraft:entity.allay.ambient_without_item",
+  "pitch": 1.18,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_allay_sp.json",
+  "motion": "addon_allay"
+}

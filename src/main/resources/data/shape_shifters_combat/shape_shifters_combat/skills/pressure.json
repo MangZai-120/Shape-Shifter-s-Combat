@@ -1,0 +1,21 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.pressure"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.pressure.description",
+    "args": [
+      "params.damage",
+      "params.max_hp",
+      "params.limit"
+    ]
+  },
+  "kind": "pressure",
+  "charge": 4,
+  "params": {
+    "damage": 80,
+    "max_hp": 8,
+    "limit": 200,
+    "radius": 1
+  }
+}

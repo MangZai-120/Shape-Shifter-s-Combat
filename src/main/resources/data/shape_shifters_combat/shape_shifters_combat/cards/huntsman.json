@@ -1,0 +1,29 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.huntsman"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.huntsman.description",
+    "args": [
+      "rules.root_immunity_ticks",
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:crossbow",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "damage",
+      "when": {
+        "exposed_or_rooted": true
+      },
+      "actions": [
+        {
+          "op": "damage_percent",
+          "amount": 20
+        }
+      ]
+    }
+  ]
+}

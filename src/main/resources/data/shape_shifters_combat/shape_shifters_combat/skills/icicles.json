@@ -1,0 +1,19 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.icicles"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.icicles.description",
+    "args": [
+      "params.damage",
+      "rules.root_immunity_ticks",
+      "params.rooted"
+    ]
+  },
+  "kind": "icicles",
+  "charge": 4,
+  "params": {
+    "damage": 105,
+    "rooted": 180
+  }
+}

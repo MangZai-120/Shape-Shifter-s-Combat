@@ -1,0 +1,29 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.endurance"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.endurance.description",
+    "args": [
+      "effects.0.when.after_ticks",
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:clock",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "damage",
+      "when": {
+        "after_ticks": 200
+      },
+      "actions": [
+        {
+          "op": "damage_percent",
+          "amount": 12
+        }
+      ]
+    }
+  ]
+}

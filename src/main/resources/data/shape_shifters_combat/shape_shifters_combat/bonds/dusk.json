@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.dusk"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.dusk.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#c3a2fd",
+  "icon": "minecraft:ender_eye",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "lifesteal_percent",
+              "amount": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "lifesteal_percent",
+              "amount": 44
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

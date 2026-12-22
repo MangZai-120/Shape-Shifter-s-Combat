@@ -1,0 +1,17 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.call_vex"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.call_vex.description",
+    "args": [
+      "params.count"
+    ]
+  },
+  "kind": "call_vex",
+  "charge": 3,
+  "params": {
+    "count": 2
+  },
+  "summon": "shape_shifters_combat:vex"
+}

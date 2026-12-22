@@ -1,0 +1,7 @@
+{
+  "preset": "red",
+  "voice": "minecraft:entity.fox.screech",
+  "pitch": 1.0,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_familiar_fox_red.json",
+  "motion": "feral"
+}

@@ -1,0 +1,25 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.workshop"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.workshop.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:anvil",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "promote",
+      "actions": [
+        {
+          "op": "gold",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

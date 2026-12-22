@@ -1,0 +1,7 @@
+{
+  "preset": "abyss",
+  "voice": "minecraft:entity.axolotl.idle_air",
+  "pitch": 0.8,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_axolotl_sp.json",
+  "motion": "axolotl"
+}

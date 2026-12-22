@@ -1,0 +1,20 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.pack"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.pack.description",
+    "args": [
+      "params.expose_ticks",
+      "rules.exposed_percent",
+      "params.count"
+    ]
+  },
+  "kind": "pack",
+  "charge": 3,
+  "params": {
+    "count": 2,
+    "expose_ticks": 80
+  },
+  "summon": "shape_shifters_combat:wolf_pup"
+}

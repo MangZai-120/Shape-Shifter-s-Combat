@@ -1,0 +1,7 @@
+{
+  "preset": "sand",
+  "voice": "minecraft:entity.wolf.growl",
+  "pitch": 0.83,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_golden_sandstorm_sp.json",
+  "motion": "feral"
+}

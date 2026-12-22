@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.vex_strike"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.vex_strike.description",
+    "args": [
+      "params.first_damage"
+    ]
+  },
+  "kind": "vex_strike",
+  "charge": 0,
+  "params": {
+    "first_damage": 150
+  }
+}

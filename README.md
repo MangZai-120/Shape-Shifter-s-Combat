@@ -8,7 +8,15 @@ Minecraft 1.20.1 的独立 Fabric 附属。棋盘、商店和备战区直接绘�
 
 The mod ID is `shape_shifters_combat`. This build only loads boards, masters and friend lists saved under the current ID. Back up older worlds before opening them. Data from the previous development ID will not migrate automatically.
 
-客户端和服务器都要安装同一份 `shape-shifters-combat-1.0.0.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。本次更新增加了护盾、标记和控制状态同步，旧包也叫 1.0.0，请给所有人同步同一份新文件。中英文联机测试使用 Java 17、SSC 1.10.3、SSCA 8.2.0-dev.39 和 GeckoLib 4.8.4。
+客户端和服务器都要安装同一份 `shape-shifters-combat-1.0.0.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。本次更新改用带命名空间的内容 ID 和新版联机消息。旧包也叫 1.0.0，请给所有人同步同一份新文件。中英文联机测试使用 Java 17、SSC 1.10.3、SSCA 8.2.0-dev.43 和 GeckoLib 4.8.4。
+
+## 数据包
+
+默认内容都在 [内置定义](src/main/resources/data/shape_shifters_combat/shape_shifters_combat) 中。服务器或单人世界可以用数据包改属性、新增棋子、编排卡牌和技能效果、调整羁绊与经济。执行 `/reload` 后新开局使用新规则，进行中的棋局保留开局时的数值。服务器会同步定义。复用现有美术时，客户端只需安装模组和前置。
+
+从 [中文编写指南](docs/data-packs.md) 和 [霜铃试炼示例](examples/frostbound) 开始。构建会额外生成 `build/distributions/frostbound-datapack.zip`。仅在启用这个数据包的世界里，首店才会固定出现三枚霜铃狐、一枚霜卫和一枚雪狐。
+
+The server can add forms, abilities, perks and bonds with a [data pack](examples/frostbound). Run `/reload` to apply changes to new matches. Existing matches keep their original rules. New art requires a client resource pack. The optional example changes the opening shop.
 
 ## 语言 / Language
 

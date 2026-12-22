@@ -1,0 +1,7 @@
+{
+  "preset": "bat",
+  "voice": "minecraft:entity.bat.ambient",
+  "pitch": 0.65,
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_bat_3.json",
+  "motion": "bat"
+}

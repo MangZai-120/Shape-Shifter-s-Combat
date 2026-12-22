@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.spider"
+  },
+  "price": 1,
+  "health": 165,
+  "attack": 23,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:silk",
+  "style": "shape_shifters_combat:spider"
+}

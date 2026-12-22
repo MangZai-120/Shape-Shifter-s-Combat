@@ -37,11 +37,11 @@ final class SummonModels {
         m.push();
         m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(yaw));
         // The model origin is 24 pixels above the floor and its snout faces -Z.
-        float scale = size * (form == Form.WOLF_PUP ? 1f : .83f);
+        float scale = size * (form.look == Form.Look.WOLF_PUP ? 1f : .83f);
         m.scale(scale, scale, scale);
         m.translate(0, 1.5, 0);
         m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(180));
-        if (form == Form.WOLF_PUP) {
+        if (form.look == Form.Look.WOLF_PUP) {
             poseWolf(time, stride, moving, windup, hit, hurt);
             WOLF.render(m, buffers.getBuffer(WOLF.getLayer(WOLF_SKIN)), light, overlay, 1, 1, 1, 1);
         } else {

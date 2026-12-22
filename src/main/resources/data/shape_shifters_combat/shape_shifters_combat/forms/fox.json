@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.fox"
+  },
+  "price": 1,
+  "health": 116,
+  "attack": 22,
+  "reach": "long",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:flare",
+  "style": "shape_shifters_combat:fox"
+}

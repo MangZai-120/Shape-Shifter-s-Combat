@@ -1,0 +1,38 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.mine"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.mine.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.1.actions.0.amount"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:gold_ore",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "pick",
+      "actions": [
+        {
+          "op": "gold",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "on": "round",
+      "when": {
+        "every_round": 2
+      },
+      "actions": [
+        {
+          "op": "gold",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

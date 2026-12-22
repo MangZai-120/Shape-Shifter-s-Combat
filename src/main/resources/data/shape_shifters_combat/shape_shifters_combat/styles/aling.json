@@ -1,0 +1,7 @@
+{
+  "preset": "aling",
+  "voice": "minecraft:entity.axolotl.idle_air",
+  "pitch": 1.18,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_axolotl_aling.json",
+  "motion": "axolotl"
+}

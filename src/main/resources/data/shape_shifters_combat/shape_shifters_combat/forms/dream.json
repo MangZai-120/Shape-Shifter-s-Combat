@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.dream"
+  },
+  "price": 4,
+  "health": 222,
+  "attack": 41,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:nightmare",
+  "style": "shape_shifters_combat:dream"
+}

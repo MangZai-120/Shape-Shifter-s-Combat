@@ -58,7 +58,7 @@ final class FormMotion {
     private record Chain(GeoBone bone, String type, int offset) {}
 
     FormMotion(Form form, FormAssets assets, Map<String, GeoBone> bones) {
-        archer = form == Form.FALLEN;
+        archer = form.look == Form.Look.FALLEN;
         idle = Track.of(assets.idle());
         walk = Track.of(assets.walk());
         strike = Track.of(assets.attack());

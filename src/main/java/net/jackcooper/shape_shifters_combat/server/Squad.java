@@ -2,7 +2,8 @@ package net.jackcooper.shape_shifters_combat.server;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -12,20 +13,21 @@ import net.jackcooper.shape_shifters_combat.Wire.Command;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Card;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
+import net.jackcooper.shape_shifters_combat.game.Effect;
+import net.jackcooper.shape_shifters_combat.game.Effect.Event;
 import net.jackcooper.shape_shifters_combat.game.Form;
+import net.jackcooper.shape_shifters_combat.game.MatchRules;
 import net.jackcooper.shape_shifters_combat.game.Piece;
 import net.minecraft.text.Text;
 
 final class Squad {
-    private static final List<List<Form>> POOLS = new ArrayList<>();
+    final Catalog catalog;
+    private final MatchRules rules;
+    private final Set<Effect> used = new HashSet<>();
+    private int round = 1;
     private static final Comparator<Piece> RESERVE_STRENGTH = Comparator.comparingInt(Piece::stars)
             .thenComparingInt(piece -> piece.form().price);
-    static {
-        for (int price = 1; price <= 4; price++) {
-            int tier = price;
-            POOLS.add(Arrays.stream(Form.values()).filter(f -> f.price == tier).toList());
-        }
-    }
 
     final String name;
     final Random random;
@@ -34,43 +36,97 @@ final class Squad {
     private final BiConsumer<Piece, Integer> onUpgrade;
     final List<Card> cards = new ArrayList<>(3);
     List<Card> offers = List.of();
-    int life = Board.LIFE, coins = 12, level = 3, xp, rank, freeRolls;
+    int life, coins, level, xp, rank, freeRolls;
     boolean ready, bot, lock;
-    private boolean soldThisRound;
     Text notice = Text.empty();
 
-    Squad(String name, boolean bot, Random random) {
-        this(name, bot, random, (piece, slot) -> {});
-    }
-
-    Squad(String name, boolean bot, Random random, BiConsumer<Piece, Integer> onUpgrade) {
+    Squad(Catalog catalog, String name, boolean bot, Random random, BiConsumer<Piece, Integer> onUpgrade) {
+        this.catalog = catalog;
+        rules = catalog.rules;
+        life = rules.life;
+        coins = rules.startingGold;
+        level = rules.startingLevel;
         this.onUpgrade = onUpgrade;
         this.name = name;
         this.bot = bot;
         this.random = random;
         refresh();
-        // Keep a cheap front line and a back line in the opening shop, but never gift a piece.
-        shop[0] = random.nextBoolean() ? Form.AXOLOTL : Form.OCELOT;
-        shop[1] = random.nextBoolean() ? Form.FOX : Form.ALLAY;
-        shop[2] = random.nextBoolean() ? Form.WOLF : Form.SNOW;
+        for (int i = 0; i < catalog.opening.size(); i++) {
+            List<Form> pool = catalog.opening.get(i);
+            shop[i] = pool.get(random.nextInt(pool.size()));
+        }
     }
 
-    void draft() {
-        List<Card> pool = new ArrayList<>(List.of(Card.values()));
-        pool.removeAll(cards);
-        if (level == Board.MAX_LEVEL) pool.remove(Card.APPRENTICE);
-        Collections.shuffle(pool, random);
-        offers = List.copyOf(pool.subList(0, 3));
+    void draft(int round) {
+        List<Card> pool = new ArrayList<>();
+        int weight = 0;
+        for (Card card : catalog.cards.values()) {
+            if (!cards.contains(card) && card.eligible(level, round)) {
+                pool.add(card);
+                weight += card.weight;
+            }
+        }
+        List<Card> picks = new ArrayList<>(3);
+        while (picks.size() < 3 && weight > 0) {
+            int roll = random.nextInt(weight);
+            for (int i = 0; i < pool.size(); i++) {
+                Card card = pool.get(i);
+                roll -= card.weight;
+                if (roll < 0) {
+                    picks.add(pool.remove(i));
+                    weight -= card.weight;
+                    break;
+                }
+            }
+        }
+        offers = List.copyOf(picks);
     }
 
     private void choose(Card card) {
         if (!offers.contains(card) || cards.contains(card)) return;
         cards.add(card);
         offers = List.of();
-        if (card == Card.MINE) coins++;
-        if (card == Card.MARKET) freeRolls++;
-        if (card == Card.APPRENTICE) gainXp(2);
-        notice = Text.translatable("shape_shifters_combat.match.picked", Text.translatable(card.translationKey));
+        economy(card, Event.PICK, false, coins);
+        notice = Text.translatable("shape_shifters_combat.match.picked", card.name);
+    }
+
+    boolean claim(Effect e) {
+        return e.once != Effect.Once.PLAYER || used.add(e);
+    }
+
+    void award(Effect.Action action) {
+        switch (action.op()) {
+            case GOLD -> coins = Math.min(1000000, coins + action.amount());
+            case XP -> gainXp(action.amount());
+            case REROLLS -> freeRolls = Math.min(100, freeRolls + action.amount());
+            default -> throw new IllegalStateException("Not a reward: " + action.op());
+        }
+    }
+
+    // Preview and settlement take the same path. Only a real transaction consumes a once-per-player reward.
+    private int economy(Card card, Event event, boolean preview, int balance) {
+        int gold = 0;
+        for (Effect e : card.effects) {
+            if (e.event != event || round % e.everyRound != 0 || used.contains(e)) continue;
+            if (!preview) claim(e);
+            for (Effect.Action a : e.actions) {
+                if (a.op() == Effect.Op.INTEREST) {
+                    int interest = Math.min(a.cap(), balance / a.per() * a.amount());
+                    if (!preview) coins += interest;
+                    gold += interest;
+                } else {
+                    if (a.op() == Effect.Op.GOLD) gold += a.amount();
+                    if (!preview) award(a);
+                }
+            }
+        }
+        return gold;
+    }
+
+    private int rewards(Event event, boolean preview) {
+        int balance = coins, gold = 0;
+        for (Card card : cards) gold += economy(card, event, preview, balance);
+        return gold;
     }
 
     private void autoCard() {
@@ -101,8 +157,8 @@ final class Squad {
 
     private void refresh() {
         for (int i = 0; i < shop.length; i++) {
-            int tier = Board.shopTier(level, random.nextInt(100));
-            List<Form> pool = POOLS.get(tier - 1);
+            int tier = rules.shopTier(level, random.nextInt(100));
+            List<Form> pool = catalog.recruits(tier);
             shop[i] = pool.get(random.nextInt(pool.size()));
         }
     }
@@ -118,23 +174,25 @@ final class Squad {
     }
 
     void nextTurn(int round, boolean win, boolean loss) {
-        int income = 7 + (round % 2 == 0 && cards.contains(Card.MINE) ? 1 : 0) + (win ? 1 : 0);
-        if (cards.contains(Card.SAVINGS)) income += Math.min(2, coins / 10);
-        soldThisRound = false;
-        freeRolls = (loss ? 1 : 0) + (cards.contains(Card.MARKET) ? 1 : 0);
+        this.round = round;
+        used.clear();
+        int income = rules.roundGold + (win ? rules.winGold : 0);
+        freeRolls = loss ? rules.lossRerolls : 0;
+        int extra = rewards(Event.ROUND, false);
         coins += income;
-        gainXp(cards.contains(Card.APPRENTICE) ? 3 : 2);
+        income += extra;
+        gainXp(rules.roundXp);
         if (!lock) refresh();
         ready = lock = false;
         var earnings = Text.translatable("shape_shifters_combat.match.income", income);
-        if (win) earnings.append(Text.translatable("shape_shifters_combat.match.win_bonus"));
+        if (win && rules.winGold > 0) earnings.append(Text.translatable("shape_shifters_combat.match.win_bonus", rules.winGold));
         if (freeRolls > 0) earnings.append(Text.translatable("shape_shifters_combat.match.rerolls", freeRolls));
         notice = earnings;
     }
 
     private void gainXp(int amount) {
         xp += amount;
-        while (level < Board.MAX_LEVEL && xp >= Board.xpNeeded(level)) xp -= Board.xpNeeded(level++);
+        while (level < Board.MAX_LEVEL && xp >= rules.xpNeeded(level)) xp -= rules.xpNeeded(level++);
         if (level == Board.MAX_LEVEL) xp = 0;
     }
 
@@ -152,10 +210,10 @@ final class Squad {
             case "card" -> {
                 if (a != round) return;
                 for (Card card : offers) {
-                    if (card.ordinal() == b) { choose(card); return; }
+                    if (card.id.equals(c.target())) { choose(card); return; }
                 }
             }
-            case "sell" -> sell(a, b);
+            case "sell" -> sell(a, b, c.target());
             case "reserve" -> { } // Ignore late battle commands after the phase has changed.
             case "move" -> {
                 if (!occupied(a) || b < 0 || b >= slots.length || a == b) return;
@@ -174,13 +232,13 @@ final class Squad {
     }
 
     int saleBonus() {
-        return !soldThisRound && cards.contains(Card.SALVAGE) ? 1 : 0;
+        return rewards(Event.SELL, true);
     }
 
-    private boolean sell(int slot, int expected) {
-        if (!occupied(slot) || expected != slots[slot].form().ordinal() * 4 + slots[slot].stars()) return false;
-        coins += slots[slot].value() + saleBonus();
-        soldThisRound = true;
+    private boolean sell(int slot, int stars, String id) {
+        if (!occupied(slot) || stars != slots[slot].stars() || !slots[slot].form().id.equals(id)) return false;
+        coins += slots[slot].value();
+        rewards(Event.SELL, false);
         slots[slot] = null;
         notice = Text.empty();
         return true;
@@ -189,7 +247,7 @@ final class Squad {
     // Never sell a live combatant. The bench remains available during a fight.
     boolean trade(Command c) {
         switch (c.action()) {
-            case "sell" -> { return c.a() >= Board.HOME && sell(c.a(), c.b()); }
+            case "sell" -> { return c.a() >= Board.HOME && sell(c.a(), c.b(), c.target()); }
             case "reserve" -> {
                 // A battle owns a separate snapshot. Queue only into empty home cells, never swap a live unit out.
                 int from = c.a(), to = c.b();
@@ -199,12 +257,12 @@ final class Squad {
                 else {
                     slots[to] = slots[from];
                     slots[from] = null;
-                    notice = Text.translatable("shape_shifters_combat.match.reserved", Text.translatable(slots[to].form().translationKey));
+                    notice = Text.translatable("shape_shifters_combat.match.reserved", slots[to].form().name);
                 }
             }
             case "buy" -> {
                 int slot = c.a();
-                if (slot < 0 || slot >= shop.length || shop[slot] == null || shop[slot].ordinal() != c.b()) return false;
+                if (slot < 0 || slot >= shop.length || shop[slot] == null || !shop[slot].id.equals(c.target())) return false;
                 notice = Text.empty();
                 if (coins < shop[slot].price) notice = Text.translatable("shape_shifters_combat.match.gold");
                 else if (!buy(slot)) notice = Text.translatable("shape_shifters_combat.match.bench");
@@ -215,8 +273,8 @@ final class Squad {
             }
             case "level" -> {
                 if (level == Board.MAX_LEVEL) notice = Text.translatable("shape_shifters_combat.match.max");
-                else if (coins < 4) notice = Text.translatable("shape_shifters_combat.match.xp");
-                else { notice = Text.empty(); coins -= 4; gainXp(4); }
+                else if (coins < rules.xpCost) notice = Text.translatable("shape_shifters_combat.match.xp", rules.xpCost);
+                else { notice = Text.empty(); coins -= rules.xpCost; gainXp(rules.xpPerBuy); }
             }
             case "lock" -> {
                 notice = Text.empty();
@@ -229,8 +287,8 @@ final class Squad {
 
     private void roll() {
         if (freeRolls > 0) freeRolls--;
-        else if (coins >= 2) coins -= 2;
-        else { notice = Text.translatable("shape_shifters_combat.match.reroll"); return; }
+        else if (coins >= rules.rerollCost) coins -= rules.rerollCost;
+        else { notice = Text.translatable("shape_shifters_combat.match.reroll", rules.rerollCost); return; }
         refresh();
     }
 
@@ -287,17 +345,17 @@ final class Squad {
         shop[offer] = null;
         coins -= form.price;
         if (stars > 1) {
-            if (cards.contains(Card.WORKSHOP)) coins += stars - 1;
+            for (int rank = 1; rank < stars; rank++) rewards(Event.PROMOTE, false);
             if (stars == 3) onUpgrade.accept(new Piece(form, 2), -1);
             onUpgrade.accept(piece, keep);
-            notice = Text.translatable("shape_shifters_combat.match.upgraded", Text.translatable(form.translationKey), stars);
+            notice = Text.translatable("shape_shifters_combat.match.upgraded", form.name, stars);
         }
         return true;
     }
 
     void planBot(int round) {
         autoCard();
-        if (round > 1 && level < Board.MAX_LEVEL && coins >= 7) { coins -= 4; gainXp(4); }
+        if (round > 1 && level < Board.MAX_LEVEL && coins >= rules.xpCost + 3) { coins -= rules.xpCost; gainXp(rules.xpPerBuy); }
         int passes = freeRolls + 2;
         for (int pass = 0; pass < passes; pass++) {
             for (int n = 0; n < shop.length; n++) {
@@ -315,7 +373,7 @@ final class Squad {
                 }
                 if (best == -1 || !buy(best)) break;
             }
-            if (pass + 1 >= passes || coins == 0 || freeRolls == 0 && (coins < 6 || round == 1)) break;
+            if (pass + 1 >= passes || coins == 0 || freeRolls == 0 && (coins < rules.rerollCost + 4 || round == 1)) break;
             roll();
         }
         List<Piece> pool = new ArrayList<>();
@@ -332,7 +390,7 @@ final class Squad {
         pool.sort(Comparator.comparingInt(Piece::value).reversed());
         for (int i = 0; i < pool.size(); i++) {
             if (i < 5) slots[Board.HOME + i] = pool.get(i);
-            else coins += pool.get(i).value();
+            else { coins += pool.get(i).value(); rewards(Event.SELL, false); }
         }
         ready = true;
     }
@@ -350,6 +408,11 @@ final class Squad {
         for (int i = 0; i < Board.HOME; i++) {
             if (slots[i] != null && slots[i].form() == f) return score - 6;
         }
-        return score + (bonds.getOrDefault(f.clan, 0) % 2 + bonds.getOrDefault(f.role, 0) % 2) * 4;
+        return score + nearTier(f.clan, bonds) + nearTier(f.role, bonds);
+    }
+
+    private static int nearTier(Bond b, Map<Bond, Integer> bonds) {
+        int count = bonds.getOrDefault(b, 0);
+        return b.next(count) == count + 1 ? 4 : 0;
     }
 }

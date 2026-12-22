@@ -1,5 +1,7 @@
 package net.jackcooper.shape_shifters_combat.client;
 
+import com.google.gson.Gson;
+import java.util.List;
 import java.util.UUID;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -10,6 +12,7 @@ import net.jackcooper.shape_shifters_combat.Wire;
 import net.jackcooper.shape_shifters_combat.Wire.Phase;
 import net.jackcooper.shape_shifters_combat.Wire.Seat;
 import net.jackcooper.shape_shifters_combat.Wire.View;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.master.MasterRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.resource.ResourceManager;
@@ -17,6 +20,8 @@ import net.minecraft.resource.ResourceType;
 import net.minecraft.util.Identifier;
 
 public final class ShapeShiftersCombatClient implements ClientModInitializer {
+    private Catalog catalog;
+    private Gson decoder;
     private UUID countdownRoom;
     private int countdownRound, lastSecond;
 
@@ -47,24 +52,33 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(Wire.STATE, (client, handler, buf, reply) -> {
-            Wire.State state = Wire.decode(buf);
+            String initial = buf.readBoolean() ? buf.readString(Catalog.MAX_CHARS) : null;
+            String json = buf.readString(131072);
             client.execute(() -> {
                 if (client.getNetworkHandler() != handler || client.player == null) return;
+                // Decode in packet order on the game thread, including on an integrated server.
+                if (initial != null && (catalog == null || !catalog.encoded.equals(initial))) {
+                    catalog = Catalog.decode(initial);
+                    decoder = Wire.decoder(catalog);
+                    CombatModels.clear();
+                }
+                if (decoder == null) return;
+                Wire.State state = decoder.fromJson(json, Wire.State.class);
                 if (client.currentScreen instanceof TableScreen table && table.room.equals(state.room())) {
                     if (state.game() == null && state.lobby() == null) table.close();
-                    else table.update(state);
+                    else table.update(state, catalog);
                 } else if (state.open() && (state.lobby() != null || state.game() != null)) {
-                    client.setScreen(new TableScreen(state));
+                    client.setScreen(new TableScreen(state, catalog));
                 }
                 countdown(state);
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(Wire.PROMOTIONS, (client, handler, buf, reply) -> {
             UUID room = buf.readUuid();
-            var events = Wire.readPromotions(buf);
+            String json = buf.readString(131072);
             client.execute(() -> {
                 if (client.getNetworkHandler() == handler && client.currentScreen instanceof TableScreen table
-                        && table.room.equals(room)) table.promote(events);
+                        && table.room.equals(room)) table.promote(List.of(decoder.fromJson(json, Wire.Promotion[].class)));
             });
         });
     }

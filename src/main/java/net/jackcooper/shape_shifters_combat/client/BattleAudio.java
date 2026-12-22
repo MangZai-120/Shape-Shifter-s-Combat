@@ -60,10 +60,10 @@ final class BattleAudio {
                 accent(SoundEvents.ENTITY_ALLAY_ITEM_THROWN, u.cell(), 1.5f, .21f, 0);
             } else if (f.range > 1) {
                 ranged(f, u);
-            } else if (f == Form.ORCAFIS) {
+            } else if (f.look == Form.Look.ORCAFIS) {
                 if (!u.skill()) accent(SoundEvents.ENTITY_DOLPHIN_ATTACK, u.aim(), 1.17f, .22f, .68f);
             } else {
-                accent(f == Form.BOUGH ? SoundEvents.BLOCK_WOOD_HIT : SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
+                accent(f.look == Form.Look.BOUGH ? SoundEvents.BLOCK_WOOD_HIT : SoundEvents.ENTITY_PLAYER_ATTACK_STRONG,
                         u.aim(), 1.08f + .035f * (u.id() % 5), .21f, .68f);
             }
         }
@@ -74,7 +74,7 @@ final class BattleAudio {
     }
 
     private static float volume(Form form) {
-        return switch (form) {
+        return switch (form.look) {
             case ALLAY, FALLEN, CRYSTAL -> .83f;
             case SP_FOX, RED -> .52f;
             case WOLF -> .18f;
@@ -83,9 +83,9 @@ final class BattleAudio {
     }
 
     private void ranged(Form f, Unit u) {
-        switch (f) {
+        switch (f.look) {
             case SNOW, FROST -> {
-                accent(SoundEvents.ENTITY_SNOWBALL_THROW, u.cell(), f == Form.SNOW ? .88f : .69f, .32f, 0);
+                accent(SoundEvents.ENTITY_SNOWBALL_THROW, u.cell(), f.look == Form.Look.SNOW ? .88f : .69f, .32f, 0);
                 accent(u.skill() ? SoundEvents.BLOCK_GLASS_BREAK : SoundEvents.BLOCK_SNOW_HIT,
                         u.aim(), 1.48f, .23f, .68f);
             }
@@ -93,7 +93,7 @@ final class BattleAudio {
                 accent(u.skill() ? SoundEvents.ITEM_FIRECHARGE_USE : SoundEvents.ENTITY_BLAZE_SHOOT,
                         u.cell(), u.skill() ? 1 : 1.43f, .19f, 0);
                 if (u.skill()) accent(SoundEvents.ENTITY_GENERIC_EXPLODE, u.aim(), 1.46f, .14f, .68f);
-                else if (f == Form.RED) accent(SoundEvents.BLOCK_FIRE_EXTINGUISH, u.aim(), 1.75f, .085f, .68f);
+                else if (f.look == Form.Look.RED) accent(SoundEvents.BLOCK_FIRE_EXTINGUISH, u.aim(), 1.75f, .085f, .68f);
             }
             case FALLEN -> {
                 accent(SoundEvents.ENTITY_ARROW_SHOOT, u.cell(), 1.3f, .28f, .40f);
@@ -105,7 +105,7 @@ final class BattleAudio {
     }
 
     private void skill(Form f, int from, int target) {
-        switch (f.skill) {
+        switch (f.ability.visual) {
             case PACK -> accent(SoundEvents.ENTITY_EVOKER_PREPARE_SUMMON, from, 1.57f, .14f, .16f);
             case CALL_VEX -> accent(SoundEvents.ENTITY_EVOKER_CAST_SPELL, from, 1.25f, .25f, .50f);
             case RING -> accent(SoundEvents.ITEM_FIRECHARGE_USE, from, .78f, .33f, .14f);

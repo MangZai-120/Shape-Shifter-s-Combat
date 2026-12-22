@@ -1,0 +1,7 @@
+{
+  "preset": "jumper",
+  "voice": "minecraft:entity.spider.ambient",
+  "pitch": 1.3,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_spider_salticidae.json",
+  "motion": "spider"
+}

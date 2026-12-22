@@ -92,7 +92,7 @@ final class Court {
 
     // Each original fighter can call up to two companions over a whole battle.
     private final SkillEffects effects = new SkillEffects();
-    private final Fighter[] actors = new Fighter[2 * Board.MAX_LEVEL * 3];
+    private final Fighter[] actors = new Fighter[Board.SIZE];
 
     private static final class Fighter {
         float attack = -20, move = -20, damage = -20, stride;
@@ -256,7 +256,7 @@ final class Court {
             int shield = time < f.shieldChanged ? f.beforeShield : u.shield();
             boolean marked = u.markedTicks() > progress * Board.STEP_TICKS;
             int taunt = SkillEffects.taunted(u, progress)
-                    ? Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / Board.TAUNT_TICKS) : -1;
+                    ? Math.round(44f * (u.tauntTicks() - progress * Board.STEP_TICKS) / u.tauntDuration()) : -1;
             barsDirty |= f.layout(x, y, hp, shield, marked, taunt);
             hasText |= hp > 0 && f.skill && time - f.attack < .60f;
         }
@@ -287,7 +287,7 @@ final class Court {
                 continue;
             }
             if (f.barHp > 0 && f.skill && time - f.attack < .60f) {
-                String title = I18n.translate(u.piece().form().skill.translationKey);
+                String title = u.piece().form().ability.name.getString();
                 int pixels = MinecraftClient.getInstance().textRenderer.getWidth(title);
                 float scale = Math.min(1.42f, 72f / Math.max(1, pixels));
                 int half = Math.round(pixels * scale * .5f) + 4;
@@ -306,7 +306,7 @@ final class Court {
     }
 
     private static boolean leaping(Unit u) {
-        return u.skill() && u.piece().form() == Form.JUMPER;
+        return u.skill() && u.piece().form().skill == Form.Skill.LEAP;
     }
 
     static float travel(Unit u, float progress) {
@@ -318,6 +318,6 @@ final class Court {
     }
 
     private static boolean isBlink(Unit unit) {
-        return unit.piece().form() == Form.SPIRIT && unit.skill();
+        return unit.piece().form().skill == Form.Skill.BLINK && unit.skill();
     }
 }

@@ -1,0 +1,7 @@
+{
+  "preset": "bough",
+  "voice": "minecraft:entity.polar_bear.warning",
+  "pitch": 0.9,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_bough.json",
+  "motion": "blockbench"
+}

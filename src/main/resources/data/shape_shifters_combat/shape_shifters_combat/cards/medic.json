@@ -1,0 +1,25 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.medic"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.medic.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "healing",
+  "icon": "minecraft:ghast_tear",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "actions": [
+        {
+          "op": "healing_percent",
+          "amount": 20
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "name": {
+    "zh_cn": "追赏",
+    "en_us": "Bounty"
+  },
+  "description": {
+    "zh_cn": "每轮首次击杀非召唤物时获得1金锭，击杀者回复10%生命。",
+    "en_us": "First non-summon kill each round grants 1 gold and heals the killer for 10% HP."
+  },
+  "type": "economy",
+  "icon": "minecraft:golden_carrot",
+  "weight": 250,
+  "min_round": 1,
+  "effects": [
+    {
+      "on": "kill",
+      "when": {
+        "enemy": "unit"
+      },
+      "once": "player",
+      "actions": [
+        {
+          "op": "gold",
+          "amount": 1
+        },
+        {
+          "op": "heal_percent",
+          "target": "self",
+          "amount": 10
+        }
+      ]
+    }
+  ]
+}

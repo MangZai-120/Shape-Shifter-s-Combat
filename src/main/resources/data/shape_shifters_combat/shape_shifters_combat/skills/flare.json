@@ -1,0 +1,21 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.flare"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.flare.description",
+    "args": [
+      "params.damage",
+      "params.splash",
+      "params.burn_ticks"
+    ]
+  },
+  "kind": "flare",
+  "charge": 4,
+  "params": {
+    "damage": 80,
+    "splash": 35,
+    "radius": 1,
+    "burn_ticks": 40
+  }
+}

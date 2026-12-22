@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.wolf"
+  },
+  "price": 2,
+  "health": 240,
+  "attack": 21,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:pack",
+  "style": "shape_shifters_combat:wolf"
+}

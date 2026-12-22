@@ -1,0 +1,38 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.banish"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.banish.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.1.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:totem_of_undying",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "actions": [
+        {
+          "op": "attack_percent",
+          "amount": 5
+        }
+      ]
+    },
+    {
+      "on": "damage",
+      "when": {
+        "enemy": "summon"
+      },
+      "actions": [
+        {
+          "op": "damage_percent",
+          "amount": 50
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 
 final class Vanilla {
@@ -85,16 +86,7 @@ final class Vanilla {
     }
 
     static Item icon(Bond bond) {
-        return switch (bond) {
-            case TIDE -> Items.HEART_OF_THE_SEA;
-            case GROVE -> Items.OAK_SAPLING;
-            case DUSK -> Items.ENDER_EYE;
-            case DAWN -> Items.BLAZE_POWDER;
-            case WARD -> Items.IRON_CHESTPLATE;
-            case HUNT -> Items.BOW;
-            case ARC -> Items.ENCHANTED_BOOK;
-            case SONG -> Items.AMETHYST_SHARD;
-        };
+        return Registries.ITEM.getOrEmpty(bond.icon).orElse(Items.BOOK);
     }
 
     private Vanilla() {}

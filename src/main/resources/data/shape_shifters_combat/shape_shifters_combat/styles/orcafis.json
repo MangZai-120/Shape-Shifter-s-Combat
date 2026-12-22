@@ -1,0 +1,7 @@
+{
+  "preset": "orcafis",
+  "voice": "ssc_addon:orcafis.roar",
+  "pitch": 1.45,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_orcafis_baby.json",
+  "motion": "blockbench"
+}

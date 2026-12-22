@@ -1,0 +1,30 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.longbow"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.longbow.description",
+    "args": [
+      "effects.0.when.min_distance",
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:bow",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "damage",
+      "when": {
+        "reach": "ranged_or_long",
+        "min_distance": 3
+      },
+      "actions": [
+        {
+          "op": "damage_percent",
+          "amount": 14
+        }
+      ]
+    }
+  ]
+}

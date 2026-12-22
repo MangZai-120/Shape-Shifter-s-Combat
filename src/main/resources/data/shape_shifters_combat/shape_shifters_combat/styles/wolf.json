@@ -1,0 +1,7 @@
+{
+  "preset": "wolf",
+  "voice": "minecraft:entity.wolf.howl",
+  "pitch": 0.96,
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_anubis_wolf_3.json",
+  "motion": "feral"
+}

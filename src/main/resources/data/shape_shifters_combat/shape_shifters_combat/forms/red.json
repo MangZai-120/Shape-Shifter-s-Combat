@@ -1,0 +1,16 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.red"
+  },
+  "short_name": {
+    "key": "shape_shifters_combat.form.red.short"
+  },
+  "price": 4,
+  "health": 192,
+  "attack": 31,
+  "reach": "ranged",
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:arc",
+  "skill": "shape_shifters_combat:fireball",
+  "style": "shape_shifters_combat:red"
+}

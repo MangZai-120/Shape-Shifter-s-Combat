@@ -1,0 +1,19 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.taunt"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.taunt.description",
+    "args": [
+      "params.damage",
+      "params.taunt_ticks"
+    ]
+  },
+  "kind": "taunt",
+  "charge": 4,
+  "params": {
+    "damage": 110,
+    "taunt_ticks": 60,
+    "radius": 1
+  }
+}

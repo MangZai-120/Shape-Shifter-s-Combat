@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.ward"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.ward.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#70bedf",
+  "icon": "minecraft:iron_chestplate",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "armor_percent",
+              "amount": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "armor_percent",
+              "amount": 30
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.arc"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.arc.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#d8aaff",
+  "icon": "minecraft:enchanted_book",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "charge_reduction",
+              "amount": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "charge_reduction",
+              "amount": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

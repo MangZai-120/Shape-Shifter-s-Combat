@@ -1,0 +1,19 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.sonar"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.sonar.description",
+    "args": [
+      "params.damage",
+      "params.expose_ticks",
+      "rules.exposed_percent"
+    ]
+  },
+  "kind": "sonar",
+  "charge": 2,
+  "params": {
+    "damage": 90,
+    "expose_ticks": 60
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.frost"
+  },
+  "price": 3,
+  "health": 161,
+  "attack": 30,
+  "reach": "long",
+  "clan": "shape_shifters_combat:tide",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:icicles",
+  "style": "shape_shifters_combat:frost"
+}

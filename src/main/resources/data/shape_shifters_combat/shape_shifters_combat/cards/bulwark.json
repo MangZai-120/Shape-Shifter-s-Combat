@@ -1,0 +1,32 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.bulwark"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.bulwark.description",
+    "args": [
+      "effects.0.when.hp_at_most",
+      "effects.0.actions.0.amount",
+      "effects.0.actions.0.ticks"
+    ]
+  },
+  "type": "defense",
+  "icon": "minecraft:diamond_chestplate",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "hurt",
+      "when": {
+        "hp_at_most": 40
+      },
+      "once": "piece",
+      "actions": [
+        {
+          "op": "shield_percent",
+          "amount": 16,
+          "ticks": 60
+        }
+      ]
+    }
+  ]
+}

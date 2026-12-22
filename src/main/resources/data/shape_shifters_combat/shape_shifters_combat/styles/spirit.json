@@ -1,0 +1,7 @@
+{
+  "preset": "spirit",
+  "voice": "minecraft:entity.fox.ambient",
+  "pitch": 0.78,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_familiar_fox_mancianima.json",
+  "motion": "feral"
+}

@@ -52,3 +52,20 @@ processResources {
         expand version: project.version
     }
 }
+
+// Exercise the same catalog and battle classes used by the game without launching Minecraft.
+tasks.register('checkCombatData', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.jackcooper.shape_shifters_combat.server.CombatDataCheck'
+    args file('examples/frostbound/data').absolutePath
+    maxHeapSize = '512m'
+}
+check.dependsOn 'checkCombatData'
+
+tasks.register('frostboundPack', Zip) {
+    from 'examples/frostbound'
+    archiveFileName = 'frostbound-datapack.zip'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+}
+assemble.dependsOn 'frostboundPack'

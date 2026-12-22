@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.ocelot"
+  },
+  "price": 1,
+  "health": 152,
+  "attack": 26,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:pounce",
+  "style": "shape_shifters_combat:ocelot"
+}

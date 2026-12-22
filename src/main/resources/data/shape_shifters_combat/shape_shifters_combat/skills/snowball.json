@@ -1,0 +1,21 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.snowball"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.snowball.description",
+    "args": [
+      "params.damage",
+      "params.bounce",
+      "params.root_ticks"
+    ]
+  },
+  "kind": "snowball",
+  "charge": 4,
+  "params": {
+    "damage": 60,
+    "bounce": 45,
+    "root_ticks": 20,
+    "radius": 1
+  }
+}

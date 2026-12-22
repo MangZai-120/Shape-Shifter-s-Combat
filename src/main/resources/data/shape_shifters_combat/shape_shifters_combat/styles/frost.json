@@ -1,0 +1,7 @@
+{
+  "preset": "frost",
+  "voice": "minecraft:entity.fox.ambient",
+  "pitch": 0.94,
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_snow_fox_frostspine.json",
+  "motion": "feral"
+}

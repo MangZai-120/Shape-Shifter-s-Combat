@@ -1,0 +1,35 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.market"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.market.description",
+    "args": [
+      "effects.0.actions.0.amount",
+      "effects.1.actions.0.amount"
+    ]
+  },
+  "type": "economy",
+  "icon": "minecraft:emerald",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "pick",
+      "actions": [
+        {
+          "op": "rerolls",
+          "amount": 1
+        }
+      ]
+    },
+    {
+      "on": "round",
+      "actions": [
+        {
+          "op": "rerolls",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.card.spark"
+  },
+  "description": {
+    "key": "shape_shifters_combat.card.spark.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "type": "offense",
+  "icon": "minecraft:blaze_powder",
+  "weight": 1,
+  "effects": [
+    {
+      "on": "passive",
+      "when": {
+        "reach": "melee"
+      },
+      "actions": [
+        {
+          "op": "charge",
+          "amount": 1
+        }
+      ]
+    }
+  ]
+}

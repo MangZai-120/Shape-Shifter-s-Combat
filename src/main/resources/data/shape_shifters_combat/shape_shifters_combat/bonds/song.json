@@ -1,0 +1,44 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.bond.song"
+  },
+  "description": {
+    "key": "shape_shifters_combat.bond.song.description",
+    "args": [
+      "tiers.0.effects.0.actions.0.amount",
+      "tiers.1.effects.0.actions.0.amount"
+    ]
+  },
+  "color": "#f7db8e",
+  "icon": "minecraft:amethyst_shard",
+  "tiers": [
+    {
+      "count": 2,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "song_percent",
+              "amount": 40
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "count": 4,
+      "effects": [
+        {
+          "on": "passive",
+          "actions": [
+            {
+              "op": "song_percent",
+              "amount": 80
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

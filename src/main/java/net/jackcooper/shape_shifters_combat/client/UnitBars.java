@@ -81,7 +81,9 @@ final class UnitBars {
         health(unit, hp, shield, x - 22, x + 22, y + 2);
         if (goal > 0) {
             if (unit.ringTicks() > 0) {
-                quad(x - 22, y + 8, 44 * unit.ringTicks() / 100, 2, 48, 12, 2, 2);
+                quad(x - 22, y + 8, 44 * unit.ringTicks() / unit.piece().form().ability.get("max_ticks"), 2, 48, 12, 2, 2);
+            } else if (goal > 4) {
+                quad(x - 22, y + 8, 44 * unit.charge() / goal, 2, 48, 12, 2, 2);
             } else {
                 // One 44x2 strip per charge state, for two, three or four actions.
                 int v = (goal == 3 ? 22 : 16) + 2 * unit.charge();
@@ -114,8 +116,11 @@ final class UnitBars {
             quad(end + tip, top, span - tip, 4, CYAN, 0, 2, 4);
         }
         // Half-height marks inside the shield preserve even a one-pixel remainder.
+        int previous = -1;
         for (int mark = 100; mark < unit.max(); mark += 100) {
             int x = left + MathHelper.clamp(Math.round((float) width * mark / capacity), 1, width - 2);
+            if (previous == x) continue;
+            previous = x;
             int notch = x >= end && x < shieldEnd ? 2 : 0;
             quad(x, top + notch, 1, 4 - notch, DIVIDER, 0, 2, 4);
         }

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.bat"
+  },
+  "price": 1,
+  "health": 148,
+  "attack": 24,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:sonar",
+  "style": "shape_shifters_combat:bat"
+}

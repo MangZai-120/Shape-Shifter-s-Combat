@@ -16,7 +16,7 @@ import net.jackcooper.shape_shifters_combat.Wire.Promotion;
 import net.jackcooper.shape_shifters_combat.Wire.Seat;
 import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.game.Board;
-import net.jackcooper.shape_shifters_combat.game.Card;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Piece;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
@@ -35,18 +35,21 @@ final class Match {
     private final Random random = new Random();
     private final Random combatRandom = new Random();
     private Phase phase = Phase.PLAN;
-    private int round = 1, ticks = 45 * 20, alive = 8;
+    private int round = 1, ticks, alive = 8;
+    final Catalog catalog;
 
-    Match(List<ServerPlayerEntity> players) {
-        this(players.stream().map(p -> p.getGameProfile().getName()).toList(), players.stream().map(ServerPlayerEntity::getUuid).toList());
+    Match(List<ServerPlayerEntity> players, Catalog catalog) {
+        this(players.stream().map(p -> p.getGameProfile().getName()).toList(), players.stream().map(ServerPlayerEntity::getUuid).toList(), catalog);
     }
 
-    Match(List<String> names, List<UUID> ids) {
+    Match(List<String> names, List<UUID> ids, Catalog catalog) {
+        this.catalog = catalog;
+        ticks = catalog.rules.firstPlanTicks;
         for (int i = 0; i < seats.length; i++) {
             boolean bot = i >= names.size();
             if (!bot) humans.put(ids.get(i), i);
             int seat = i;
-            seats[i] = new Squad(bot ? NAMES[i - names.size()] : names.get(i), bot, random,
+            seats[i] = new Squad(catalog, bot ? NAMES[i - names.size()] : names.get(i), bot, random,
                     (piece, slot) -> promotions.add(new Promotion(seat, piece, slot)));
         }
         pair();
@@ -57,7 +60,7 @@ final class Match {
         for (int i = 0; i < seats.length; i++) {
             if (seats[i].rank > 0) continue;
             order.add(i);
-            if (Card.draftRound(round)) seats[i].draft();
+            if (catalog.rules.draftRounds.contains(round)) seats[i].draft(round);
             if (seats[i].bot) seats[i].planBot(round);
         }
         if (round > 1) {
@@ -102,7 +105,7 @@ final class Match {
                     if (!echo) current[other] = battle;
                 }
                 phase = Phase.FIGHT;
-                ticks = Battle.STEPS * Battle.TICKS;
+                ticks = catalog.rules.battleSeconds * 20;
                 for (Squad seat : seats) seat.notice = Text.empty();
                 if (battles.stream().allMatch(Battle::done)) resolve();
             }
@@ -125,7 +128,7 @@ final class Match {
                 }
                 pair();
                 phase = Phase.PLAN;
-                ticks = 35 * 20;
+                ticks = catalog.rules.planTicks;
             }
             default -> { return false; }
         }
@@ -141,7 +144,8 @@ final class Match {
             int winner = b.winner();
             if (winner == i) s.notice = Text.translatable("shape_shifters_combat.round.won");
             else {
-                int damage = winner == -1 ? 2 + round / 3 : 4 + round / 3 + b.survivors(i == b.left);
+                int damage = (winner == -1 ? catalog.rules.drawDamage : catalog.rules.lossDamage + b.survivors(i == b.left))
+                        + round / catalog.rules.damageInterval;
                 s.life -= damage;
                 s.notice = Text.translatable(winner == -1 ? "shape_shifters_combat.round.draw" : "shape_shifters_combat.round.lost", damage);
                 if (s.life <= 0) eliminated.add(i);
@@ -160,7 +164,7 @@ final class Match {
             }
         }
         phase = Phase.RESULT;
-        ticks = 65;
+        ticks = catalog.rules.resultTicks;
     }
 
     boolean command(UUID player, Command cmd) {
