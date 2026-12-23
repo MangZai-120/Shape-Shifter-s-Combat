@@ -7,7 +7,7 @@ import net.minecraft.text.Text;
 /** One canonical form per ID in a match. An appearance can be shared by unrelated forms. */
 public final class Form {
     public enum Look {
-        AXOLOTL, OCELOT, BAT, FOX, ALLAY, SPIDER, SNOW, WOLF, BOUGH, BAT_LORD, ALING, JUMPER, WEAVER, NOVA, FROST, CRYSTAL, ABYSS, SAND, DREAM, SPIRIT, SP_FOX, RED, FALLEN, ORCAFIS, WOLF_PUP, VEX
+        AXOLOTL, OCELOT, BAT, FOX, ALLAY, SPIDER, SNOW, WOLF, BOUGH, BAT_LORD, ALING, JUMPER, WEAVER, NOVA, FROST, CRYSTAL, ABYSS, SAND, DREAM, SPIRIT, SP_FOX, RED, FALLEN, ORCAFIS, WOLF_PUP, VEX, DEER
     }
 
     public enum Reach {
@@ -45,13 +45,14 @@ public final class Form {
         TAUNT("damage taunt_ticks radius"),
         PACK_BITE(""),
         VEX_STRIKE("first_damage"),
+        EXCHANGE(""),
         CUSTOM("");
 
         final String fields;
         Skill(String fields) { this.fields = fields; }
     }
 
-    public final String id;
+    public final String id, grade;
     public final Text name, shortName;
     public final Bond clan, role;
     public final int price, hp, power, range;
@@ -63,11 +64,13 @@ public final class Form {
     final MatchRules rules;
 
     Form(String id, Definition d, MatchRules rules, Map<String, Bond> bonds, Map<String, Ability> skills, Map<String, Style> styles) {
-        d.fields("name","short_name","price","health","attack","reach","clan","role","skill","style");
+        d.fields("name","short_name","grade","price","health","attack","reach","clan","role","skill","style");
         this.id = id;
         this.rules = rules;
         name = d.text("name");
         shortName = d.has("short_name") ? d.text("short_name") : name;
+        grade = d.has("grade") ? d.string("grade") : "";
+        if (grade.length() > 3) throw d.error("grade must be a short label");
         price = d.integer("price", 0, 4);
         hp = d.integer("health", 1, 5000);
         power = d.integer("attack", 1, 2000);
@@ -78,7 +81,8 @@ public final class Form {
         if (clan == role) throw d.error("clan and role must differ");
         ability = d.ref("skill", skills);
         skill = ability.kind;
-        if (summon() != (ability.charge == 0)) throw d.error("only price 0 summons use passive skills");
+        if (summon() != (skill == Skill.PACK_BITE || skill == Skill.VEX_STRIKE))
+            throw d.error("only price 0 summons use summon skills");
         style = d.ref("style", styles);
         look = style.preset();
     }

@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.sika_deer"
+  },
+  "price": 2,
+  "health": 252,
+  "attack": 20,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:ward",
+  "skill": "shape_shifters_combat:antler_guard",
+  "style": "shape_shifters_combat:sika_deer"
+}

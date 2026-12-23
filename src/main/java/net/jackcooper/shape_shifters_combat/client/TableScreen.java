@@ -899,7 +899,7 @@ final class TableScreen extends Screen {
                 continue;
             }
             Form form = p.form();
-            fit(c, form.name.getString(), 69, y + 7, 85, 1.43f, COST[form.price]);
+            fit(c, displayName(form), 69, y + 7, 85, 1.43f, COST[form.price]);
             Vanilla.item(c, Items.GOLD_INGOT, 157, y + 5, 18);
             left(c, Integer.toString(form.price), 180, y + 8, 1.35f, game.coins() >= form.price ? 0xffff81 : 0xff9183);
             int hint = game.shopHints()[i];
@@ -941,6 +941,11 @@ final class TableScreen extends Screen {
         c.draw();
     }
 
+    private static String displayName(Form form) {
+        String name = form.name.getString();
+        return form.grade.isEmpty() ? name : form.grade + " · " + name;
+    }
+
     private static String offerBadge(int hint) {
         return hint > 1 ? I18n.translate("shape_shifters_combat.shop.promote", hint)
                 : I18n.translate("shape_shifters_combat.shop.owned");
@@ -965,7 +970,7 @@ final class TableScreen extends Screen {
         boolean fits = space || merge;
         int accent = offerAccent(hint);
         c.fill(x + 2, 100, x + 103, 103, 0xff000000 | COST[form.price]);
-        centerFit(c, form.name.getString(), x + 52, 106, 96, 1.36f, COST[form.price]);
+        centerFit(c, displayName(form), x + 52, 106, 96, 1.36f, COST[form.price]);
         centerFit(c, I18n.translate(form.reach.translationKey), x + 75, 122, 49, 1.16f, 0xffefb8);
         centerFit(c, form.clan.name.getString(), x + 75, 137, 49, 1.18f, form.clan.color);
         centerFit(c, form.role.name.getString(), x + 75, 151, 49, 1.18f, form.role.color);
@@ -986,7 +991,7 @@ final class TableScreen extends Screen {
         int x = 26, width = 170;
         c.fill(14, 71, 208, 397, 0xff1c1424);
         c.drawBorder(16, 73, 190, 322, 0xff684499);
-        centerFit(c, form.name.getString(), 111, 86, width, 1.85f, COST[form.price]);
+        centerFit(c, displayName(form), 111, 86, width, 1.85f, COST[form.price]);
         centerFit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(),
                 I18n.translate(form.reach.translationKey), form.range), 111, 111, width, 1.25f, 0xffffff);
         c.fill(x, 133, x + width, 134, 0xff6c587b);
@@ -1098,7 +1103,7 @@ final class TableScreen extends Screen {
         }
         c.fill(x, y, x + 396, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
-        fit(c, I18n.translate("shape_shifters_combat.unit.name", f.name.getString(), tooltip.stars()),
+        fit(c, I18n.translate("shape_shifters_combat.unit.name", displayName(f), tooltip.stars()),
                 x + 14, y + 13, 249, 1.85f, COST[f.price]);
         fit(c, f.summon() ? I18n.translate("shape_shifters_combat.unit.summon") : f.clan.name.getString() + " / " + f.role.name.getString(),
                 x + 273, y + 16, 110, 1.45f, 0x85ff99);

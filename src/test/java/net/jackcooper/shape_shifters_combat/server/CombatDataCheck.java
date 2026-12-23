@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import net.jackcooper.shape_shifters_combat.Wire;
+import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
@@ -51,7 +52,7 @@ public final class CombatDataCheck {
 
     private static void defaults() {
         Catalog base = Catalog.bundled();
-        check(base.forms.size() == 26 && base.cards.size() == 21 && base.bonds.size() == 8, "bundled content");
+        check(base.forms.size() == 29 && base.cards.size() == 21 && base.bonds.size() == 8, "bundled content");
         for (int level = 3; level <= 5; level++) check(base.rules.xpNeeded(level) == 4 * (level - 1), "XP table");
         check(base.rules.life == 30 && base.rules.startingGold == 12, "opening");
         Form vex = base.forms.get(MOD + "vex");
@@ -136,8 +137,68 @@ public final class CombatDataCheck {
         check(client.units().isEmpty(), "opponent formation hidden");
     }
 
+    private static Piece recruit(String name) {
+        return new Piece(Catalog.bundled().forms.get(MOD + name), 1);
+    }
+
+    private static void deer() {
+        Catalog book = Catalog.bundled();
+        // Keep the first actor first to make range/position assertions independent of initiative.
+        Random order = new Random(0) {
+            @Override public int nextInt(int bound) { return bound - 1; }
+        };
+        Squad a = team(book, "near"), b = team(book, "far");
+        a.slots[15] = recruit("mistveil");
+        b.slots[15] = recruit("orcafis");
+        b.slots[0] = recruit("snow");
+        b.slots[10] = recruit("red");
+        Battle duel = new Battle(new Squad[]{a,b}, 0, 1, false);
+        duel.step(order);
+        var before = duel.view(0);
+        duel.step(order);
+        var after = duel.view(0);
+        check(after.get(0).skill() && after.get(0).goal() == 0, "exchange on first strike");
+        check(after.get(3).cell() == before.get(1).cell() && after.get(1).cell() == before.get(3).cell(),
+                "exchange the first target with the farthest ranged enemy");
+        check(after.get(1).exchanged() && !after.get(2).exchanged() && after.get(3).exchanged(), "only two move");
+        check(before.get(3).hp() - after.get(3).hp() == a.slots[15].power() && after.get(1).hp() == before.get(1).hp(),
+                "damage stays on the original target");
+        check(duel.view(1).get(0).trajectory().equals(after.get(0).trajectory().stream().map(Board::mirror).toList()),
+                "opponent sees mirrored portals");
+        while (!duel.done()) {
+            duel.step(order);
+            check(!duel.view(0).get(0).skill(), "exchange only once");
+        }
+
+        a = team(book, "near");
+        b = team(book, "far");
+        a.slots[14] = recruit("sika_deer");
+        a.slots[15] = recruit("snow");
+        a.slots[17] = recruit("fox");
+        b.slots[17] = new Piece(book.forms.get(MOD + "orcafis"), 3);
+        duel = new Battle(new Squad[]{a,b}, 0, 1, false);
+        while (!duel.done() && !duel.view(0).get(0).skill()) duel.step(order);
+        var shield = duel.view(0);
+        check(shield.get(0).shield() > 0 && shield.get(1).shield() == shield.get(1).max() * 12 / 100,
+                "guard shields self and a nearby ally");
+        check(shield.get(2).shield() == 0 && shield.get(3).shield() == 0, "guard excludes distant allies and enemies");
+
+        a = team(book, "near");
+        b = team(book, "far");
+        a.slots[14] = recruit("crownwood");
+        a.slots[17] = recruit("snow");
+        b.slots[14] = b.slots[17] = recruit("red");
+        check(a.slots[14].form().grade.equals("S") && a.slots[14].form().price == 4, "S-tier healer");
+        duel = new Battle(new Squad[]{a,b}, 0, 1, false);
+        while (!duel.done() && !duel.view(0).get(0).skill()) duel.step(order);
+        var healed = duel.view(0);
+        check(healed.get(0).recovered() == 41 && healed.get(1).recovered() == 41, "team-wide healing");
+        check(healed.get(2).recovered() == 0 && healed.get(3).recovered() == 0, "no enemy healing");
+    }
+
     public static void main(String[] args) throws IOException {
         defaults();
+        deer();
         Path path = Path.of(args[0]);
         var builder = sample(path);
         Catalog pack = builder.build();

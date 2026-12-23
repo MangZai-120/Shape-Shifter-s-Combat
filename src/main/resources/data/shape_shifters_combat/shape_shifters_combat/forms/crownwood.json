@@ -1,0 +1,14 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.crownwood"
+  },
+  "price": 4,
+  "health": 209,
+  "attack": 31,
+  "reach": "ranged",
+  "clan": "shape_shifters_combat:grove",
+  "role": "shape_shifters_combat:song",
+  "skill": "shape_shifters_combat:rejuvenation",
+  "style": "shape_shifters_combat:crownwood",
+  "grade": "S"
+}

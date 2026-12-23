@@ -5,7 +5,7 @@
 ## 先试一盘
 
 1. 使用构建产物 `build/distributions/frostbound-datapack.zip`，或将 [霜铃试炼](../examples/frostbound) 文件夹复制到 `<世界>/datapacks/`。只保留一种安装方式，压缩包根目录要能直接看到 `pack.mcmeta` 和 `data`。
-2. 执行 `/reload`，用 `/datapack list enabled` 检查数据包。服务器日志应有 `Loaded combat definitions for new matches: 28 forms, 22 cards, 9 bonds`。新建一局，首店固定有三枚霜铃狐、一枚霜卫、一枚雪狐。
+2. 执行 `/reload`，用 `/datapack list enabled` 检查数据包。服务器日志应有 `Loaded combat definitions for new matches: 31 forms, 22 cards, 9 bonds`。新建一局，首店固定有三枚霜铃狐、一枚霜卫、一枚雪狐。
 3. 花 6 金锭买齐霜铃狐，合成二星，再花 2 金锭买霜卫。两者上阵激活霜盟第二档。霜铃狐和雪狐共用模型，各自合星。只算示例羁绊时，二星霜铃狐有 321 生命，一星霜卫有 271 生命。
 4. 交战时，霜铃狐施放冰铃回响，追加伤害、给自己护盾并在敌人附近召出一只恼鬼。霜卫沿用胡狼的技能，召出两只小狼。抽到「追赏」后，每轮第一次击杀非召唤敌人会奖励 1 金锭并治疗击杀者。示例提高了这张卡的权重，仍有可能抽不到。
 5. 关闭示例包再执行 `/reload`，新局恢复内置首店。已开局的棋手继续按该局开始时的规则游玩。旧局临时收起再打开仍然沿用原值。
@@ -68,10 +68,11 @@
 }
 ```
 
-- 费用 `price` 取 1 至 4，自动进入对应费用池，电脑棋手也能购买。0 费专供召唤物，必须配 0 充能的被动技能。普通棋子须配主动技能。
+- 费用 `price` 取 1 至 4，自动进入对应费用池，电脑棋手也能购买。0 费专供召唤物，必须配 0 充能的被动技能。可招募棋子使用充能技能或零充能的首击技能 `exchange`。
 - `health` 取 1 至 5000，`attack` 取 1 至 2000。星级倍率先四舍五入，羁绊和卡牌再按整数结算。射程 `melee`、`ranged`、`long` 分别为 1、3、4 格。
 - `clan` 与 `role` 是两个不同羁绊。相同形态只计一次，备战区与召唤物不计。同一羁绊只取已达到的最高档，不累加低档。新增羁绊超过八个时，在羁绊栏滚轮翻页。
 - `skill` 和 `style` 分开选择。林影外观像豹猫，技能沿用契灵的闪现背刺。改成 `shape_shifters_combat:pack` 就能召唤小狼。复制某个技能定义到新 ID 可单独修改其倍率。
+- `grade` 可选，最多三个字符。商店与详情显示该品级，例如森冠鹿的 `S`。费用、概率和星级独立配置。
 - `short_name` 可选，供备战区等有限空间使用。名字和说明可写普通字符串、中英文字典或 `{"key":"my_pack.form.shadow"}`。使用自定义翻译键时，客户端资源包需要提供对应语言文件。
 
 ## 新增增益卡和组合效果
@@ -140,7 +141,7 @@
 | exposed_or_rooted | 为 true 时要求对方处于易伤或定身保护时间内 |
 | every_round | 经济事件专用，回合数必须为所填正整数的倍数 |
 
-`passive` 和 `start` 只接受前四个触发者字段。战斗动作的 `target` 可选 `self` 自身、`enemy` 本次敌人、`lowest_ally` 生命比例最低的己方存活棋子（含自己）、`all_allies` 全体己方、`all_enemies` 全体敌方、`nearby_enemies` 本次目标及其周围的敌人。仅最后一种接受 `radius`，默认 1。伤害和负面状态默认给敌人，其他动作默认给自己。没有有效目标时跳过对应动作。
+`passive` 和 `start` 只接受前四个触发者字段。战斗动作的 `target` 可选 `self` 自身、`enemy` 本次敌人、`lowest_ally` 生命比例最低的己方存活棋子（含自己）、`all_allies` 全体己方、`all_enemies` 全体敌方、`nearby_allies` 自身及周围存活队友、`nearby_enemies` 本次目标及其周围的敌人。后两种接受 `radius`，默认 1。伤害和负面状态默认给敌人，其他动作默认给自己。没有有效目标时跳过对应动作。
 
 ### 动作
 
@@ -167,6 +168,12 @@
 
 羁绊使用 `name`、`description`、`icon`、`color` 和 `tiers`。颜色写 `#RRGGBB`，各档的 `count` 从 1 至 6 严格递增，每一档都写完整的 `effects`。现有两条羁绊槽均可引用新增羁绊。将棋子文件的 `clan` 或 `role` 指向新 ID 后才有棋子贡献计数。
 
+### 三种鹿的技能示例
+
+- [鹿角庇护](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/skills/antler_guard.json) 在施法时用 `nearby_allies` 选取以施法者为中心的友方，`shield_percent` 按每位受益者自己的最大生命值计算。
+- [雾隐换位](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/skills/mist_exchange.json) 用 `"kind": "exchange"` 和 `"charge": 0` 设置一次性的首击换位。只考虑另一枚存活的敌方远程或超远程正式棋子，按施法者所在六角格计算距离，并列时选择本场战斗编号最小的棋子。交换不转移生命、护盾或充能。
+- [万物复苏](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/skills/rejuvenation.json) 用 `heal_attack` 和 `all_allies` 提供全场群疗。调整 `amount` 会同时更新中英文说明中的倍率。
+
 ## 说明、模型和音效
 
 翻译键可以从当前文件的数值字段取参数。比如 [树皮甲](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/cards/bark.json) 的说明引用 `effects.0.actions.0.amount`。语言文件使用 `%1$s` 代表第一个参数，`%%` 显示百分号，中英文参数顺序可不同。
@@ -183,7 +190,7 @@
 路径以点分隔，数组从 0 开始，也能写 `rules.shield_ticks` 等规则参数。以 `_ticks`、`.ticks` 或 `:seconds` 结尾会将刻数换算成秒。引用的字段必须存在并且是整数。若重新设计整张卡的效果，记得一并替换原说明及其参数。
 
 - 直接引用已有 `style` 时，棋手只需装好依赖。可参考 [原版恼鬼](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/vex.json)、[SSC 雪狐](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/snow.json)、[SSCA 树妖](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/bough.json)。
-- 新外观复制最接近的预设。保留 `preset` 对应的骨架和渲染方式。`model` 指向 SSC 格式的模型配置 JSON，配置中再指向几何模型和纹理。可用 `texture` 覆盖贴图。动作组选 `axolotl`、`feral`、`bat`、`allay`、`addon_allay`、`spider` 或 `blockbench`。前六组可分别指定 `idle`、`walk`、`attack`、`cast` 动作 ID，Blockbench 使用模型配置里的动画文件。
+- 新外观复制最接近的预设。保留 `preset` 对应的骨架和渲染方式。`model` 指向 SSC 格式的模型配置 JSON，配置中再指向几何模型和纹理。可用 `texture` 覆盖贴图。动作组选 `axolotl`、`feral`、`bat`、`allay`、`addon_allay`、`spider`、`deer` 或 `blockbench`。前七组可分别指定 `idle`、`walk`、`attack`、`cast` 动作 ID，Blockbench 使用模型配置里的动画文件。
 - `voice` 填音效事件 ID，`pitch` 取 0.1 至 2。图标填物品 ID。新美术、声音和翻译文件放在客户端资源包的 `assets` 目录。无法加载模型时使用原版恼鬼并在客户端日志记录路径，找不到叫声时使用海豚声。装好资源后按 F3+T 刷新。
 - 引用不存在的外观 ID 属于数据错误。已配置外观但客户端少了对应文件才使用替代模型。
 

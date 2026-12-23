@@ -1,0 +1,7 @@
+{
+  "preset": "deer",
+  "model": "ssc_addon:ssc_form_model/origins.origin.ssc_addon.form_sika_deer_mistveil.json",
+  "motion": "deer",
+  "voice": "shape-shifter-curse:sika_deer_sound",
+  "pitch": 1.23
+}

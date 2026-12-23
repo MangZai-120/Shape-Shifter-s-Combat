@@ -368,5 +368,14 @@
   "shape_shifters_combat.category.offense": "Offense",
   "shape_shifters_combat.category.defense": "Defense",
   "shape_shifters_combat.category.healing": "Healing",
-  "shape_shifters_combat.category.summoning": "Summoning"
+  "shape_shifters_combat.category.summoning": "Summoning",
+  "shape_shifters_combat.form.sika_deer": "Sika Deer",
+  "shape_shifters_combat.skill.antler_guard": "Antler Guard",
+  "shape_shifters_combat.skill.antler_guard.description": "Shield self and allies within %1$s hexes for %2$s%% of their own max HP for %3$ss.",
+  "shape_shifters_combat.form.mistveil": "Mistveil Deer",
+  "shape_shifters_combat.skill.mist_exchange": "Mist Exchange",
+  "shape_shifters_combat.skill.mist_exchange.description": "On the first hit each battle, swap the surviving target with the farthest other ranged or long-range enemy.",
+  "shape_shifters_combat.form.crownwood": "Crownwood Deer",
+  "shape_shifters_combat.skill.rejuvenation": "Forest Renewal",
+  "shape_shifters_combat.skill.rejuvenation.description": "Restore %1$s%% of the caster’s ATK as HP to all living allies, including the caster."
 }

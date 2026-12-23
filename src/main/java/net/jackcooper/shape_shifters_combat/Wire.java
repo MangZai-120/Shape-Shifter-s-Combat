@@ -62,7 +62,8 @@ public final class Wire {
     // Cast cells are captured at resolution time and mirrored for the other player.
     public record Unit(int id, boolean enemy, Piece piece, int cell, int hp, int max, int aim, boolean skill, int stun,
                        int ringTicks, int burnTicks, boolean healing, int charge, int goal, List<Integer> trajectory,
-                       int recovered, int tauntTicks, int taunterId, int shield, int markedTicks, int bindLockTicks, int tauntDuration) {}
+                       int recovered, int tauntTicks, int taunterId, int shield, int markedTicks, int bindLockTicks, int tauntDuration,
+                       boolean exchanged) {}
     public enum Phase { PLAN, FIGHT, RESULT, END }
     public record View(Phase phase, int round, int seconds, int me, int opponent, boolean echo, int coins,
                        int xp, boolean lock, Form[] shop, Piece[] slots, List<Seat> seats, List<Unit> units, Text notice,

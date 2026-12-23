@@ -128,7 +128,7 @@ final class Court {
                 attack = time;
                 face(u.cell(), u.aim());
                 if (isBlink(u)) yaw = targetYaw;
-            } else if (before.cell() != u.cell()) {
+            } else if (!u.exchanged() && before.cell() != u.cell()) {
                 move = time;
                 face(before.cell(), u.cell());
             }
@@ -310,6 +310,8 @@ final class Court {
     }
 
     static float travel(Unit u, float progress) {
+        // Teleport at contact. The model, shadow, status icons and nameplate move together.
+        if (u.exchanged()) return progress < .68f ? 0 : 1;
         return leaping(u) ? Math.min(1, progress / .68f) : progress;
     }
 

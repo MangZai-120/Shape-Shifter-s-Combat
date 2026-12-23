@@ -1,0 +1,26 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.rejuvenation"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.rejuvenation.description",
+    "args": [
+      "effects.0.actions.0.amount"
+    ]
+  },
+  "kind": "custom",
+  "charge": 3,
+  "visual": "chime",
+  "effects": [
+    {
+      "on": "cast",
+      "actions": [
+        {
+          "op": "heal_attack",
+          "target": "all_allies",
+          "amount": 135
+        }
+      ]
+    }
+  ]
+}

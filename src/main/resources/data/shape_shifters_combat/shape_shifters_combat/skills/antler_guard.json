@@ -1,0 +1,30 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.antler_guard"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.antler_guard.description",
+    "args": [
+      "effects.0.actions.0.radius",
+      "effects.0.actions.0.amount",
+      "effects.0.actions.0.ticks"
+    ]
+  },
+  "kind": "custom",
+  "charge": 3,
+  "visual": "bubble",
+  "effects": [
+    {
+      "on": "cast",
+      "actions": [
+        {
+          "op": "shield_percent",
+          "target": "nearby_allies",
+          "radius": 2,
+          "amount": 12,
+          "ticks": 60
+        }
+      ]
+    }
+  ]
+}

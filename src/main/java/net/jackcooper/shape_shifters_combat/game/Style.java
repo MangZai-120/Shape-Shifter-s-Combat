@@ -5,7 +5,7 @@ import net.minecraft.util.Identifier;
 /** Existing render paths are reusable independently of a piece's identity and ability. */
 public record Style(Form.Look preset, Identifier model, Motion motion, Identifier texture,
                     Identifier voice, float pitch, Identifier idle, Identifier walk, Identifier attack, Identifier cast) {
-    public enum Motion { AXOLOTL, FERAL, BAT, ALLAY, ADDON_ALLAY, SPIDER, BLOCKBENCH }
+    public enum Motion { AXOLOTL, FERAL, BAT, ALLAY, ADDON_ALLAY, SPIDER, DEER, BLOCKBENCH }
 
     static Style read(Definition d) {
         d.fields("preset","model","motion","texture","voice","pitch","idle","walk","attack","cast");

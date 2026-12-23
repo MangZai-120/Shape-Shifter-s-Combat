@@ -1,0 +1,8 @@
+{
+  "preset": "deer",
+  "model": "shape-shifter-curse:ssc_form_model/origins.origin.shape-shifter-curse.form_sika_deer_3.json",
+  "motion": "deer",
+  "voice": "shape-shifter-curse:sika_deer_sound",
+  "pitch": 1.0,
+  "cast": "shape-shifter-curse:sika_deer_3_shielding"
+}

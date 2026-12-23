@@ -20,7 +20,7 @@ public final class Ability {
         description = d.text("description");
         kind = d.choice("kind", Form.Skill.class);
         visual = d.has("visual") ? d.choice("visual", Form.Skill.class) : kind;
-        boolean passive = kind == Form.Skill.PACK_BITE || kind == Form.Skill.VEX_STRIKE;
+        boolean passive = kind == Form.Skill.PACK_BITE || kind == Form.Skill.VEX_STRIKE || kind == Form.Skill.EXCHANGE;
         charge = d.integer("charge", passive ? 0 : 2, passive ? 0 : 32);
         effects = Effect.read(d);
         if (kind == Form.Skill.CUSTOM && effects.isEmpty()) throw d.error("custom skill needs effects");

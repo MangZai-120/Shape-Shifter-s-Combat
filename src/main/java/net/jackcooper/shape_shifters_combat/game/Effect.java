@@ -9,7 +9,7 @@ import java.util.Set;
 public final class Effect {
     public enum Event { PICK, ROUND, SELL, PROMOTE, PASSIVE, DAMAGE, START, ATTACK, CAST, HURT, KILL }
     public enum Once { NONE, PLAYER, PIECE }
-    public enum Target { SELF, ENEMY, LOWEST_ALLY, ALL_ALLIES, NEARBY_ENEMIES, ALL_ENEMIES }
+    public enum Target { SELF, ENEMY, LOWEST_ALLY, ALL_ALLIES, NEARBY_ALLIES, NEARBY_ENEMIES, ALL_ENEMIES }
     public enum Kind { UNIT, SUMMON, ANY }
     public enum Reach { ANY, MELEE, RANGED, LONG, RANGED_OR_LONG }
     public enum Op {
@@ -44,8 +44,8 @@ public final class Effect {
                 case DAMAGE, ROOT, EXPOSE, BURN -> Target.ENEMY;
                 default -> Target.SELF;
             };
-            if (d.has("radius") && target != Target.NEARBY_ENEMIES)
-                throw d.error("only nearby_enemies uses radius");
+            if (d.has("radius") && target != Target.NEARBY_ENEMIES && target != Target.NEARBY_ALLIES)
+                throw d.error("radius requires nearby_enemies or nearby_allies");
             if (op == Op.SUMMON && target != Target.SELF && target != Target.ENEMY)
                 throw d.error("summon target must be self or enemy");
             if (event == Event.START && (target == Target.ENEMY || target == Target.NEARBY_ENEMIES))

@@ -55,7 +55,7 @@ final class Battle {
             if (p == null) continue;
             Fighter f = new Fighter(units.size(), false, p, cell, counts, team);
             units.add(new Unit(f.id, false, p, cell, f.hp, f.max, -1, false, 0,
-                    0, 0, false, f.hits, f.goal, List.of(), 0, 0, -1, 0, 0, 0, 0));
+                    0, 0, false, f.hits, f.goal, List.of(), 0, 0, -1, 0, 0, 0, 0, false));
         }
         return units;
     }
@@ -81,7 +81,7 @@ final class Battle {
         final CombatEffects effects;
         int cell, hp, wait, hits, boundUntil, nextBind, recovered;
         int shield, shieldEnd, markedUntil;
-        boolean firstStrike = true;
+        boolean firstStrike = true, exchanged;
         int headingX, headingRow;
         int ringStart, ringEnd, nextPulse;
         int burningUntil, nextBurn;
@@ -106,7 +106,7 @@ final class Battle {
             ability = form.ability;
             effects = new CombatEffects(owner, form, counts);
             headingRow = far ? -1 : 1;
-            goal = form.summon() ? 0 : Math.max(2, form.charge() - stat(Op.CHARGE_REDUCTION));
+            goal = form.charge() == 0 ? 0 : Math.max(2, form.charge() - stat(Op.CHARGE_REDUCTION));
             hits = Math.min(Math.max(0, goal - 1), stat(Op.CHARGE));
             hp = max = piece.hp() * (100 + stat(Op.HP_PERCENT)) / 100;
             power = piece.power() * (100 + stat(Op.ATTACK_PERCENT)) / 100;
@@ -140,7 +140,7 @@ final class Battle {
         for (Fighter f : fighters) {
             f.aim = -1;
             f.recovered = 0;
-            f.skill = f.healing = false;
+            f.skill = f.healing = f.exchanged = false;
             f.castCells = null;
         }
         if (done()) return;
@@ -175,11 +175,12 @@ final class Battle {
             boolean foxfire = f.form.skill == Skill.FIREBALL && charged;
             Fighter target = forced != null ? forced : selectEnemy(f, f.cell, foxfire);
             if (target == null) break;
-            if (charged && f.form.skill == Skill.BLINK && blink(f, forced)) continue;
-            if (charged && f.form.skill == Skill.LEAP && forced == null && leap(f)) continue;
+            // Preserve a swap's landing cells for this snapshot, without disabling attacks in range.
+            if (!f.exchanged && charged && f.form.skill == Skill.BLINK && blink(f, forced)) continue;
+            if (!f.exchanged && charged && f.form.skill == Skill.LEAP && forced == null && leap(f)) continue;
             if (forced == null && f.form.skill == Skill.MEND && healAlly(f)) continue;
             if (foxfire || Board.distance(f.cell, target.cell) <= f.form.range) attack(f, target);
-            else advance(f, forced);
+            else if (!f.exchanged) advance(f, forced);
         }
         flushSpawns();
     }
@@ -425,9 +426,11 @@ final class Battle {
             case SELF -> apply(f, f, a);
             case ENEMY -> { if (target != null && target.far != f.far) apply(f, target, a); }
             case LOWEST_ALLY -> apply(f, weakest(f), a);
-            case ALL_ALLIES, ALL_ENEMIES, NEARBY_ENEMIES -> {
+            case ALL_ALLIES, NEARBY_ALLIES, ALL_ENEMIES, NEARBY_ENEMIES -> {
+                boolean allies = a.target() == Effect.Target.ALL_ALLIES || a.target() == Effect.Target.NEARBY_ALLIES;
                 for (Fighter other : fighters) {
-                    if (other.hp <= 0 || (f.far == other.far) != (a.target() == Effect.Target.ALL_ALLIES)) continue;
+                    if (other.hp <= 0 || (f.far == other.far) != allies) continue;
+                    if (a.target() == Effect.Target.NEARBY_ALLIES && Board.distance(f.cell, other.cell) > a.radius()) continue;
                     if (a.target() == Effect.Target.NEARBY_ENEMIES
                             && (target == null || Board.distance(target.cell, other.cell) > a.radius())) continue;
                     apply(f, other, a);
@@ -525,6 +528,35 @@ final class Battle {
         }
     }
 
+    private void exchange(Fighter caster, Fighter hit) {
+        // The first hit is spent even if lethal or there is no other ranged opponent.
+        caster.firstStrike = false;
+        if (caster.hp <= 0 || hit.hp <= 0) return;
+        Fighter back = null;
+        int farthest = -1;
+        for (Fighter other : fighters) {
+            if (other.far == caster.far || other == hit || other.hp <= 0
+                    || other.form.summon() || other.form.range <= 1) continue;
+            int distance = Board.distance(caster.cell, other.cell);
+            // Stable fighter order breaks distance ties identically for both viewers.
+            if (distance > farthest) {
+                back = other;
+                farthest = distance;
+            }
+        }
+        if (back == null) return;
+        int front = hit.cell;
+        caster.trace(front);
+        caster.trace(back.cell);
+        hit.cell = back.cell;
+        back.cell = front;
+        grid[hit.cell] = hit;
+        grid[back.cell] = back;
+        hit.exchanged = back.exchanged = true;
+        caster.skill = true;
+        trigger(Event.CAST, caster, hit);
+    }
+
     private void attack(Fighter f, Fighter t) {
         // If every hex around the weakest enemy is blocked, keep the charge and swing here.
         beginAction(f, t.cell, f.form.skill != Skill.BLINK);
@@ -547,6 +579,7 @@ final class Battle {
         // The wave replaces this swing. Its central hit must not receive a second basic attack.
         int hitPower = f.skill && f.form.skill == Form.Skill.TAUNT ? pct(power, f.param("damage")) : power;
         int total = damage(f, t, hitPower);
+        if (f.form.skill == Skill.EXCHANGE && f.firstStrike) exchange(f, t);
         if (f.form.skill == Skill.FIREBALL) ignite(f, t, f.param("normal_burn_ticks"));
         f.heal(pct(f.max, f.stat(Op.REGEN_PERCENT)) + pct(total, f.stat(Op.LIFESTEAL_PERCENT)));
         if (f.stat(Op.SONG_PERCENT) > 0) weakest(f).heal(pct(power, f.stat(Op.SONG_PERCENT)));
@@ -716,7 +749,7 @@ final class Battle {
                 f.quarry = t;
                 callPair(f);
             }
-            case CUSTOM -> { } // Its actions have already run on the configured events.
+            case CUSTOM, EXCHANGE -> { } // Resolved at the configured event or on first contact.
             case PACK_BITE, VEX_STRIKE, BLINK, FIREBALL -> throw new IllegalStateException("Unexpected skill " + f.form);
         }
     }
@@ -793,7 +826,8 @@ final class Battle {
                     ended || f.hp == 0 ? 0 : Math.max(0, f.burningUntil - tick),
                     f.healing, f.hits, f.summoned ? 0 : f.goal, path, f.recovered,
                     forced == null ? 0 : f.tauntEnd - tick, forced == null ? -1 : forced.id,
-                    f.hp <= 0 ? 0 : f.shield, Math.max(0, f.markedUntil - tick), Math.max(0, f.nextBind - tick), forced == null ? 0 : f.tauntDuration));
+                    f.hp <= 0 ? 0 : f.shield, Math.max(0, f.markedUntil - tick), Math.max(0, f.nextBind - tick),
+                    forced == null ? 0 : f.tauntDuration, f.exchanged));
         }
         return units;
     }

@@ -1,0 +1,10 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.skill.mist_exchange"
+  },
+  "description": {
+    "key": "shape_shifters_combat.skill.mist_exchange.description"
+  },
+  "kind": "exchange",
+  "charge": 0
+}

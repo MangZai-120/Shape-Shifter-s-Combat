@@ -247,6 +247,12 @@ final class SkillEffects {
         int aim = u.aim();
         float windup = Math.min(1, p * STEP / CONTACT);
         switch (form.ability.visual) {
+            case EXCHANGE -> {
+                if (u.trajectory().size() < 2) return;
+                int a = u.trajectory().get(0), b = u.trajectory().get(1);
+                mistGate(m, out, a, b, p, 0x79ecff);
+                mistGate(m, out, b, a, p, 0xbd9cff);
+            }
             case TAUNT -> {
                 int color = fade(0x61edff, windup < 1 ? .64f - windup * .54f : (p * STEP - CONTACT) / (STEP - CONTACT));
                 byte[] edges = AREA_EDGES[aim];
@@ -340,7 +346,8 @@ final class SkillEffects {
             }
             case RIPPLE, CHIME -> {
                 int from = u.cell();
-                int hue = form.look == Form.Look.CRYSTAL ? 0xe9baff : 0x60ffe1;
+                int hue = form.look == Form.Look.DEER ? 0x88f77a : form.look == Form.Look.CRYSTAL ? 0xe9baff : 0x60ffe1;
+                if (form.look == Form.Look.DEER) circle(m, out, x, .1f, z, .4f + windup, .09f, fade(hue, p));
                 for (int cell : u.trajectory()) {
                     if (from != cell) thread(m, out, from, cell, p, hue);
                     circle(m, out, Board.x(cell), .09f, Garden.z(cell), .22f + .65f * p, .065f, fade(hue, p));
@@ -380,6 +387,24 @@ final class SkillEffects {
         }
     }
 
+    private static void mistGate(MatrixStack.Entry m, VertexConsumer out, int from, int to, float p, int rgb) {
+        float t = Math.min(1f, p / .68f);
+        float x = Board.x(from), z = Garden.z(from);
+        float dx = Board.x(to) - x, dz = Garden.z(to) - z;
+        float length = Math.max(1, MathHelper.sqrt(dx * dx + dz * dz));
+        rim(m, out, from, 63, .46f + .39f * t, fade(rgb, p * p));
+        circle(m, out, x, .16f + .84f * t, z, .72f - .34f * t, .07f, fade(rgb, p * p));
+        for (int i = 0; i < 9; i++) {
+            float u = t - i * .038f;
+            if (u < 0) break;
+            float wave = MathHelper.sin(u * MathHelper.PI);
+            float side = .55f * wave / length;
+            sprite(m, out, x + dx * u - dz * side, .76f + .75f * wave, z + dz * u + dx * side,
+                    .31f - .024f * i, fade(rgb, p * p));
+        }
+        if (p > .68f) burst(m, out, x, .8f, z, (p - .68f) / .32f, .92f, rgb);
+    }
+
     private static void thread(MatrixStack.Entry m, VertexConsumer out, int from, int to, float p, int rgb) {
         for (int i = 0; i < 9; i++) {
             float t = (i + p) / 9;
@@ -408,6 +433,7 @@ final class SkillEffects {
         float z = MathHelper.lerp(t, Garden.z(u.cell()), Garden.z(u.aim()));
         float height = .8f + .62f * 4 * t * (1 - t);
         switch (form.look) {
+            case DEER -> rotated(m, buffers.getBuffer(STAR), x, height, z, .64f, t * 4, 0xffadff85);
             case SNOW, FROST -> {
                 int frost = form.look == Form.Look.SNOW ? 0xe0ffffff : 0xea7bdcff;
                 sprite(m, buffers.getBuffer(SNOWBALL), x, height, z, u.skill() ? .73f : .56f, frost);
@@ -432,6 +458,7 @@ final class SkillEffects {
     private static void trail(MatrixStack.Entry m, VertexConsumer out, Unit u, float t) {
         if (t > 1) return;
         int color = switch (u.piece().form().look) {
+            case DEER -> 0x8bef78;
             case SNOW -> 0xffffff;
             case FROST -> 0x7bdcff;
             case CRYSTAL -> 0xd49dff;
@@ -558,8 +585,9 @@ final class SkillEffects {
         if (u.hp() <= 0) return;
         int from = u.id() < last.size() && !(u.skill() && u.piece().form().skill == Form.Skill.BLINK)
                 ? last.get(u.id()).cell() : u.cell();
-        float x = MathHelper.lerp(progress, Board.x(from), Board.x(u.cell()));
-        float z = MathHelper.lerp(progress, Garden.z(from), Garden.z(u.cell()));
+        float travel = Court.travel(u, progress);
+        float x = MathHelper.lerp(travel, Board.x(from), Board.x(u.cell()));
+        float z = MathHelper.lerp(travel, Garden.z(from), Garden.z(u.cell()));
         boolean strong = heal.amount() * 10 >= u.max();
         if (hearts) {
             sprite(m, out, x + .36f, 1.08f + age * .82f, z,

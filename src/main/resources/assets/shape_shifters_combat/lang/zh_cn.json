@@ -368,5 +368,14 @@
   "shape_shifters_combat.category.offense": "输出",
   "shape_shifters_combat.category.defense": "防御",
   "shape_shifters_combat.category.healing": "恢复",
-  "shape_shifters_combat.category.summoning": "召唤"
+  "shape_shifters_combat.category.summoning": "召唤",
+  "shape_shifters_combat.form.sika_deer": "梅花鹿",
+  "shape_shifters_combat.skill.antler_guard": "鹿角庇护",
+  "shape_shifters_combat.skill.antler_guard.description": "为自身和%1$s格内的友方提供各自生命上限%2$s%%的护盾，持续%3$s秒。",
+  "shape_shifters_combat.form.mistveil": "雾踪鹿",
+  "shape_shifters_combat.skill.mist_exchange": "雾隐换位",
+  "shape_shifters_combat.skill.mist_exchange.description": "每场首次普攻后，若目标存活，将它与距自身最远的另一名敌方远程或超远程棋子换位。",
+  "shape_shifters_combat.form.crownwood": "森冠鹿",
+  "shape_shifters_combat.skill.rejuvenation": "万物复苏",
+  "shape_shifters_combat.skill.rejuvenation.description": "为包括自己在内的全体存活友方各恢复森冠鹿攻击力%1$s%%的生命。"
 }

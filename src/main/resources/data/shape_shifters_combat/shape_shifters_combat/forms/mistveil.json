@@ -1,0 +1,13 @@
+{
+  "name": {
+    "key": "shape_shifters_combat.form.mistveil"
+  },
+  "price": 3,
+  "health": 232,
+  "attack": 30,
+  "reach": "melee",
+  "clan": "shape_shifters_combat:dusk",
+  "role": "shape_shifters_combat:hunt",
+  "skill": "shape_shifters_combat:mist_exchange",
+  "style": "shape_shifters_combat:mistveil"
+}

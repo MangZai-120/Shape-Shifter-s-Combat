@@ -55,6 +55,7 @@ record FormAssets(Identifier model, Identifier texture, Map<String, String> extr
         ALLAY(SSC, "allay_sp_idle", "allay_sp_moving", "allay_sp_attack", "allay_sp_attack"),
         ADDON_ALLAY(ADDON, "allay_sp_idle", "allay_sp_moving", "allay_sp_attack", "allay_sp_attack"),
         SPIDER(SSC, "spider_3_idle", "spider_3_walk", null, "spider_3_jump"),
+        DEER(SSC, "sika_deer_3_idle", "sika_deer_3_walk", "sika_deer_3_attack", "sika_deer_3_attack"),
         BLOCKBENCH(ADDON, null, null, null, null);
 
         final Identifier idle, walk, attack, cast;

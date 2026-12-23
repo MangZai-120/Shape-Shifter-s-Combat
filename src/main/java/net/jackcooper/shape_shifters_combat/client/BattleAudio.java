@@ -100,12 +100,14 @@ final class BattleAudio {
                 accent(SoundEvents.ENTITY_ARROW_HIT, u.aim(), 1.22f, .19f, .83f);
             }
             case ALING -> accent(SoundEvents.ENTITY_AXOLOTL_SPLASH, u.cell(), 1.55f, .24f, 0);
+            case DEER -> accent(SoundEvents.BLOCK_AMETHYST_BLOCK_CHIME, u.cell(), 1.45f, .22f, 0);
             default -> accent(SoundEvents.BLOCK_AMETHYST_BLOCK_HIT, u.cell(), 1.36f, .32f, 0);
         }
     }
 
     private void skill(Form f, int from, int target) {
         switch (f.ability.visual) {
+            case EXCHANGE -> accent(SoundEvents.ENTITY_ENDERMAN_TELEPORT, target, 1.4f, .38f, .68f);
             case PACK -> accent(SoundEvents.ENTITY_EVOKER_PREPARE_SUMMON, from, 1.57f, .14f, .16f);
             case CALL_VEX -> accent(SoundEvents.ENTITY_EVOKER_CAST_SPELL, from, 1.25f, .25f, .50f);
             case RING -> accent(SoundEvents.ITEM_FIRECHARGE_USE, from, .78f, .33f, .14f);
