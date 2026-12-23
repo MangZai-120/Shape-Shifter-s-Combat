@@ -43,6 +43,7 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
     public void onInitializeClient() {
         MasterRenderer.register();
         CombatModels.register();
+        WorldFormVoices.load();
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override public Identifier getFabricId() { return new Identifier(ShapeShiftersCombat.MOD_ID, "form_models"); }
             @Override public void reload(ResourceManager manager) {

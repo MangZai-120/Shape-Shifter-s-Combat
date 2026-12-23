@@ -8,6 +8,7 @@
     "ArenaGameRendererMixin",
     "ArenaClockMixin",
     "ArenaHudMixin",
+    "ArenaSoundMixin",
     "ArenaWorldRendererMixin",
     "MusicTrackerMixin"
   ],

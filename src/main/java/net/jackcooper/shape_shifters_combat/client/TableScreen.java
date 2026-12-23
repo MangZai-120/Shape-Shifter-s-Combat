@@ -101,6 +101,7 @@ final class TableScreen extends Screen {
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
         if (next != null) {
+            if (game == null) WorldFormVoices.stopPlaying();
             for (int i = 0; i < offers.length; i++) {
                 Form form = next.shop()[i];
                 if (form == null) offers[i] = null;
