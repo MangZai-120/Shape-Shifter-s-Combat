@@ -53,6 +53,10 @@ processResources {
     }
 }
 
+jar {
+    from 'LICENSE'
+}
+
 // Exercise the same catalog and battle classes used by the game without launching Minecraft.
 tasks.register('checkCombatData', JavaExec) {
     dependsOn testClasses
@@ -65,6 +69,7 @@ check.dependsOn 'checkCombatData'
 
 tasks.register('frostboundPack', Zip) {
     from 'examples/frostbound'
+    from 'LICENSE'
     archiveFileName = 'frostbound-datapack.zip'
     destinationDirectory = layout.buildDirectory.dir('distributions')
 }
