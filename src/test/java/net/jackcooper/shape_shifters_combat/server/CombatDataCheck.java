@@ -141,12 +141,16 @@ public final class CombatDataCheck {
         return new Piece(Catalog.bundled().forms.get(MOD + name), 1);
     }
 
-    private static void deer() {
-        Catalog book = Catalog.bundled();
-        // Keep the first actor first to make range/position assertions independent of initiative.
-        Random order = new Random(0) {
+    // Keep the first actor first to make range/position assertions independent of initiative.
+    private static Random fixedOrder() {
+        return new Random(0) {
             @Override public int nextInt(int bound) { return bound - 1; }
         };
+    }
+
+    private static void deer() {
+        Catalog book = Catalog.bundled();
+        Random order = fixedOrder();
         Squad a = team(book, "near"), b = team(book, "far");
         a.slots[15] = recruit("mistveil");
         b.slots[15] = recruit("orcafis");
@@ -196,9 +200,93 @@ public final class CombatDataCheck {
         check(healed.get(2).recovered() == 0 && healed.get(3).recovered() == 0, "no enemy healing");
     }
 
+    private static void crowdedFront() {
+        var builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/forms/fox.json"),
+                "{\"health\":5000,\"attack\":1}");
+        Catalog book = builder.build();
+        Piece fox = new Piece(book.forms.get(MOD + "fox"), 1);
+        Piece melee = new Piece(book.forms.get(MOD + "axolotl"), 1);
+        for (boolean wall : new boolean[]{true, false}) {
+            Squad a = team(book, "near"), b = team(book, "far");
+            if (wall) {
+                a.slots[10] = a.slots[11] = melee;
+                for (int i = 14; i <= 17; i++) a.slots[i] = b.slots[i] = fox;
+            } else {
+                for (int i : new int[]{0, 1, 2, 5, 6, 9}) a.slots[i] = melee;
+                b.slots[4] = fox;
+            }
+            Battle fight = new Battle(new Squad[]{a,b}, 0, 1, false);
+            Random rng = new Random(312321);
+            var before = fight.view(0);
+            boolean[] attacked = new boolean[6];
+            for (int i = 0; i < 20; i++) {
+                fight.step(rng);
+                var near = fight.view(0);
+                var far = fight.view(1);
+                boolean[] occupied = new boolean[Board.SIZE];
+                for (var unit : near) {
+                    if (unit.hp() == 0) continue;
+                    check(!occupied[unit.cell()], "handoff cannot stack pieces");
+                    occupied[unit.cell()] = true;
+                    check(Board.distance(before.get(unit.id()).cell(), unit.cell()) <= 1, "one step per fighter");
+                    check(Board.mirror(unit.cell()) == far.get(unit.id()).cell(), "mirrored movement");
+                    if (unit.aim() >= 0 && !unit.enemy()) {
+                        check(Board.distance(unit.cell(), unit.aim()) <= unit.piece().form().range, "attack range");
+                        attacked[unit.id()] = true;
+                    }
+                }
+                before = near;
+            }
+            for (boolean acted : attacked) check(acted, wall ? "rear line trapped" : "no turn at the front");
+        }
+    }
+
+    private static Battle summonDuel(String summoner, int health, String opponent, int enemyHealth, int seconds) {
+        var builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/forms/" + summoner + ".json"), "{\"health\":" + health + "}");
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/forms/" + opponent + ".json"), "{\"health\":" + enemyHealth + "}");
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"), "{\"battle_seconds\":" + seconds + "}");
+        Catalog book = builder.build();
+        Squad a = team(book, "near"), b = team(book, "far");
+        a.slots[15] = new Piece(book.forms.get(MOD + summoner), 1);
+        b.slots[15] = new Piece(book.forms.get(MOD + opponent), 1);
+        return new Battle(new Squad[]{a,b}, 0, 1, false);
+    }
+
+    private static void summonsKeepFighting() {
+        Random order = fixedOrder();
+        for (Battle fight : List.of(summonDuel("wolf", 100, "mistveil", 90, 30),
+                                    summonDuel("fallen", 90, "mistveil", 140, 30))) {
+            while (!fight.done() && fight.survivingPieces(false) > 0) fight.step(order);
+            check(!fight.done() && fight.survivingPieces(true) == 1, "summoner death must not end battle");
+            boolean attacked = false;
+            while (!fight.done()) {
+                fight.step(order);
+                for (var u : fight.view(0)) {
+                    if (!u.enemy() && u.piece().form().summon() && u.aim() >= 0) attacked = true;
+                }
+            }
+            check(attacked && fight.winner() == 0, "summons can win after their owner dies");
+            check(fight.survivingPieces(false) == 0, "no extra player damage for surviving summons");
+        }
+
+        Battle both = summonDuel("wolf", 80, "wolf", 80, 30);
+        for (int i = 0; i < 12; i++) both.step(order);
+        check(!both.done() && both.survivingPieces(false) == 0 && both.survivingPieces(true) == 0,
+                "both teams can keep fighting with just summons");
+        while (!both.done()) both.step(order);
+        check(both.winner() == 1, "far-side summons can win");
+        Battle timeout = summonDuel("wolf", 80, "wolf", 80, 6);
+        for (int i = 0; i < 12; i++) timeout.step(order);
+        check(timeout.done() && timeout.winner() == 1, "summon-only timeout uses remaining health");
+    }
+
     public static void main(String[] args) throws IOException {
         defaults();
         deer();
+        crowdedFront();
+        summonsKeepFighting();
         Path path = Path.of(args[0]);
         var builder = sample(path);
         Catalog pack = builder.build();

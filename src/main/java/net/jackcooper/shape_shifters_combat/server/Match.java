@@ -144,7 +144,7 @@ final class Match {
             int winner = b.winner();
             if (winner == i) s.notice = Text.translatable("shape_shifters_combat.round.won");
             else {
-                int damage = (winner == -1 ? catalog.rules.drawDamage : catalog.rules.lossDamage + b.survivors(i == b.left))
+                int damage = (winner == -1 ? catalog.rules.drawDamage : catalog.rules.lossDamage + b.survivingPieces(i == b.left))
                         + round / catalog.rules.damageInterval;
                 s.life -= damage;
                 s.notice = Text.translatable(winner == -1 ? "shape_shifters_combat.round.draw" : "shape_shifters_combat.round.lost", damage);

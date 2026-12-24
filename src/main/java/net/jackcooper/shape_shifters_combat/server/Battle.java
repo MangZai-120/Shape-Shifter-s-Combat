@@ -1,10 +1,9 @@
 package net.jackcooper.shape_shifters_combat.server;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Deque;
+import java.util.Comparator;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
@@ -32,7 +31,10 @@ final class Battle {
     final boolean echo;
     private final List<Fighter> fighters = new ArrayList<>();
     private final Fighter[] grid = new Fighter[Board.SIZE];
-    private int steps, tick;
+    private final int[] firstStep = new int[Board.SIZE], queue = new int[Board.SIZE];
+    private final List<Fighter> blocked = new ArrayList<>();
+    private static final Comparator<Fighter> LONGEST_WAIT = Comparator.comparingInt(f -> f.lastAction);
+    private int tick;
 
     Battle(Squad[] table, int left, int right, boolean echo) {
         rules = table[left].catalog.rules;
@@ -79,9 +81,9 @@ final class Battle {
         final Squad owner;
         final Ability ability;
         final CombatEffects effects;
-        int cell, hp, wait, hits, boundUntil, nextBind, recovered;
+        int cell, hp, wait, hits, boundUntil, nextBind, recovered, lastAction;
         int shield, shieldEnd, markedUntil;
-        boolean firstStrike = true, exchanged;
+        boolean firstStrike = true, exchanged, moved;
         int headingX, headingRow;
         int ringStart, ringEnd, nextPulse;
         int burningUntil, nextBurn;
@@ -140,11 +142,10 @@ final class Battle {
         for (Fighter f : fighters) {
             f.aim = -1;
             f.recovered = 0;
-            f.skill = f.healing = f.exchanged = false;
+            f.skill = f.healing = f.exchanged = f.moved = false;
             f.castCells = null;
         }
         if (done()) return;
-        steps++;
         effectBudget = 512;
         // Durations expressed in seconds stay on the server clock, independent of action speed.
         for (int i = 0; i < TICKS; i++) {
@@ -159,7 +160,7 @@ final class Battle {
                 }
             }
         }
-        if (survivors(false) == 0 || survivors(true) == 0) return;
+        if (!hasFighters(false) || !hasFighters(true)) return;
         List<Fighter> order = new ArrayList<>(fighters);
         flushSpawns();
         Collections.shuffle(order, random);
@@ -180,9 +181,15 @@ final class Battle {
             if (!f.exchanged && charged && f.form.skill == Skill.LEAP && forced == null && leap(f)) continue;
             if (forced == null && f.form.skill == Skill.MEND && healAlly(f)) continue;
             if (foxfire || Board.distance(f.cell, target.cell) <= f.form.range) attack(f, target);
-            else if (!f.exchanged) advance(f, forced);
+            else if (!f.exchanged) advance(f, target, forced);
         }
         flushSpawns();
+        // Resolve contested handoffs after normal moves, without changing attack initiative.
+        if (!blocked.isEmpty()) {
+            blocked.sort(LONGEST_WAIT);
+            for (Fighter f : blocked) rotate(f);
+            blocked.clear();
+        }
     }
 
     private Fighter selectEnemy(Fighter f, int cell, boolean farthest) {
@@ -198,27 +205,85 @@ final class Battle {
         return target;
     }
 
-    // Search for a free firing position, so frontliners can walk around a blocked ally.
-    private void advance(Fighter f, Fighter forced) {
-        int[] first = new int[Board.SIZE];
-        Arrays.fill(first, -1);
-        Deque<Integer> queue = new ArrayDeque<>();
-        queue.add(f.cell);
-        while (!queue.isEmpty()) {
-            int at = queue.remove();
-            for (int next : Board.NEIGHBORS[at]) {
-                if (grid[next] != null || first[next] >= 0) continue;
-                first[next] = at == f.cell ? next : first[at];
-                Fighter target = forced != null ? forced : selectEnemy(f, next, false);
-                if (target != null && Board.distance(next, target.cell) <= f.form.range) {
-                    grid[f.cell] = null;
-                    f.face(f.cell, first[next]);
-                    f.cell = first[next];
-                    grid[f.cell] = f;
-                    return;
-                }
-                queue.add(next);
+    private void advance(Fighter f, Fighter target, Fighter forced) {
+        int next = approach(f, target, forced);
+        // A pup prefers its quarry but can fight through a screen. A taunt is compulsory.
+        if (next < 0 && forced != null && f.forcedTarget(tick) == null) {
+            Fighter other = selectEnemy(f, f.cell, false);
+            if (Board.distance(f.cell, other.cell) <= f.form.range) {
+                attack(f, other);
+                return;
             }
+            next = approach(f, other, null);
+        }
+        if (next < 0) {
+            blocked.add(f);
+            return;
+        }
+        move(f, next);
+    }
+
+    private void move(Fighter f, int next) {
+        int from = f.cell;
+        Fighter ally = grid[next];
+        grid[from] = ally;
+        if (ally != null) {
+            ally.cell = from;
+            ally.moved = true;
+        }
+        f.face(from, next);
+        f.cell = next;
+        f.moved = true;
+        grid[next] = f;
+    }
+
+    // Keep a reachable staging square even when every attack hex is occupied.
+    private int approach(Fighter f, Fighter target, Fighter forced) {
+        int closest = Board.distance(f.cell, target.cell);
+        int staging = -1;
+        Arrays.fill(firstStep, -1);
+        queue[0] = f.cell;
+        int size = 1;
+        for (int i = 0; i < size; i++) {
+            int at = queue[i];
+            for (int next : Board.NEIGHBORS[at]) {
+                if (grid[next] != null || firstStep[next] >= 0) continue;
+                firstStep[next] = at == f.cell ? next : firstStep[at];
+                Fighter enemy = forced != null ? forced : selectEnemy(f, next, false);
+                int distance = Board.distance(next, enemy.cell);
+                if (distance <= f.form.range) return firstStep[next];
+                if (distance < closest) {
+                    closest = distance;
+                    staging = firstStep[next];
+                }
+                queue[size++] = next;
+            }
+        }
+
+        return staging;
+    }
+
+    private void rotate(Fighter f) {
+        if (f.hp <= 0 || f.exchanged || f.moved || tick < f.boundUntil) return;
+        Fighter forced = f.forcedTarget(tick);
+        Fighter target = forced != null ? forced : selectEnemy(f, f.cell, false);
+        if (target == null) return;
+        int distance = Board.distance(f.cell, target.cell);
+        if (distance <= f.form.range) return;
+        for (int next : Board.NEIGHBORS[f.cell]) {
+            Fighter ally = grid[next];
+            if (ally == null || ally.far != f.far || ally.exchanged || ally.moved || ally.aim >= 0
+                    || tick < ally.boundUntil || ally.forcedTarget(tick) != null) continue;
+            Fighter enemy = forced != null ? forced : selectEnemy(f, next, false);
+            if (Board.distance(next, enemy.cell) >= distance) continue;
+            if (ally.wait == 0) {
+                boolean canCover = ally.form.range > f.form.range && Board.distance(f.cell, enemy.cell) <= ally.form.range;
+                boolean waiting = ally.lastAction > f.lastAction
+                        && Board.distance(next, selectEnemy(ally, next, false).cell) > ally.form.range;
+                if (!canCover && !waiting) continue;
+            }
+            move(f, next);
+            return;
         }
     }
 
@@ -292,6 +357,7 @@ final class Battle {
     }
 
     private void beginAction(Fighter f, int cell, boolean canCast) {
+        f.lastAction = tick;
         f.aim = cell;
         f.face(f.cell, cell);
         f.wait = 2;
@@ -793,21 +859,33 @@ final class Battle {
         caster.trace(ally.cell);
     }
 
-    int survivors(boolean far) {
+    private boolean hasFighters(boolean far) {
+        for (Fighter f : fighters) if (f.far == far && f.hp > 0) return true;
+        return false;
+    }
+
+    // Summons can finish a battle, but never add to the losing player's life penalty.
+    int survivingPieces(boolean far) {
         int count = 0;
         for (Fighter f : fighters) if (!f.form.summon() && f.far == far && f.hp > 0) count++;
         return count;
     }
 
-    boolean done() { return tick >= rules.battleSeconds * 20 || survivors(false) == 0 || survivors(true) == 0; }
+    boolean done() { return tick >= rules.battleSeconds * 20 || !hasFighters(false) || !hasFighters(true); }
 
     int winner() {
-        int comparison = Integer.compare(survivors(false), survivors(true));
-        if (comparison == 0) {
-            long balance = 0;
-            for (Fighter f : fighters) if (!f.form.summon()) balance += (f.far ? -1 : 1) * (long) f.hp * 10000 / f.max;
-            comparison = Long.signum(balance);
+        // Preserve the normal timeout ranking. If no regular pieces remain on
+        // either side, the surviving summons decide the battle by the same rules.
+        boolean summonsOnly = survivingPieces(false) == 0 && survivingPieces(true) == 0;
+        int count = 0;
+        long balance = 0;
+        for (Fighter f : fighters) {
+            if (f.hp <= 0 || f.form.summon() != summonsOnly) continue;
+            int side = f.far ? -1 : 1;
+            count += side;
+            balance += side * (long) f.hp * 10000 / f.max;
         }
+        int comparison = count != 0 ? count : Long.signum(balance);
         return comparison == 0 ? -1 : comparison > 0 ? left : right;
     }
 

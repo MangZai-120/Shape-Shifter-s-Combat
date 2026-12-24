@@ -93,7 +93,7 @@ final class SkillEffects {
     }
 
     void render(MatrixStack matrices, VertexConsumerProvider.Immediate buffers, List<Unit> units,
-                       List<Unit> last, float progress, float time) {
+                List<Unit> last, Court.Positions positions, float progress, float time) {
         if (!status && !soulFire && impacts.isEmpty() && recoveries.isEmpty()) return;
         var entry = matrices.peek();
         float elapsedTicks = progress * Board.STEP_TICKS;
@@ -102,10 +102,7 @@ final class SkillEffects {
         for (Unit u : units) {
             Unit previous = u.id() < last.size() ? last.get(u.id()) : u;
             Form form = u.piece().form();
-            int from = form.skill == Form.Skill.BLINK && u.skill() ? u.cell() : previous.cell();
-            float travel = Court.travel(u, progress);
-            float x = MathHelper.lerp(travel, Board.x(from), Board.x(u.cell()));
-            float z = MathHelper.lerp(travel, Garden.z(from), Garden.z(u.cell()));
+            float x = positions.x[u.id()], z = positions.z[u.id()];
             if (u.hp() > 0 && u.shield() > 0) {
                 for (int i = 0; i < 6; i++) {
                     float angle = TURN * i / 6 + time;
@@ -157,9 +154,9 @@ final class SkillEffects {
         }
         for (Unit u : missiles) trail(entry, light, u, progress * STEP / CONTACT);
         for (Impact hit : impacts) impactLight(entry, light, hit, time);
-        for (Recovery heal : recoveries) recovery(entry, light, heal, units, last, progress, time, false);
+        for (Recovery heal : recoveries) recovery(entry, light, heal, units, positions, time, false);
 
-        if (soulFire) flames(entry, buffers.getBuffer(SOUL), units, last, progress, elapsedTicks, time);
+        if (soulFire) flames(entry, buffers.getBuffer(SOUL), units, positions, elapsedTicks, time);
         for (Unit u : missiles) {
             if (u.piece().form().look == Form.Look.FALLEN) arrow(matrices, buffers, u, progress * STEP);
             else projectile(entry, buffers, u, progress);
@@ -167,18 +164,16 @@ final class SkillEffects {
         for (Impact hit : impacts) impact(entry, buffers, hit, time);
         if (!recoveries.isEmpty()) {
             var hearts = buffers.getBuffer(HEART);
-            for (Recovery heal : recoveries) recovery(entry, hearts, heal, units, last, progress, time, true);
+            for (Recovery heal : recoveries) recovery(entry, hearts, heal, units, positions, time, true);
         }
         buffers.draw();
     }
 
     private static void flames(MatrixStack.Entry entry, VertexConsumer souls, List<Unit> units,
-                               List<Unit> last, float progress, float elapsedTicks, float time) {
+                               Court.Positions positions, float elapsedTicks, float time) {
         for (Unit u : units) {
             if (u.hp() <= 0 || u.ringTicks() <= elapsedTicks && u.burnTicks() <= elapsedTicks) continue;
-            int old = u.id() < last.size() ? last.get(u.id()).cell() : u.cell();
-            float x = MathHelper.lerp(progress, Board.x(old), Board.x(u.cell()));
-            float z = MathHelper.lerp(progress, Garden.z(old), Garden.z(u.cell()));
+            float x = positions.x[u.id()], z = positions.z[u.id()];
             if (u.ringTicks() > elapsedTicks) {
                 for (int i = 0; i < 24; i++) {
                     float a = time * .85f + TURN * i / 24;
@@ -188,10 +183,6 @@ final class SkillEffects {
                 }
             }
             if (u.burnTicks() > elapsedTicks) {
-                if (u.piece().form().skill == Form.Skill.BLINK && u.skill()) {
-                    x = Board.x(u.cell());
-                    z = Garden.z(u.cell());
-                }
                 for (int i = 0; i < 4; i++) {
                     float a = u.id() + i * TURN / 4;
                     float age = (time * 2.2f + .25f * i) % 1;
@@ -578,16 +569,12 @@ final class SkillEffects {
     }
 
     private static void recovery(MatrixStack.Entry m, VertexConsumer out, Recovery heal, List<Unit> units,
-                                 List<Unit> last, float progress, float time, boolean hearts) {
+                                 Court.Positions positions, float time, boolean hearts) {
         float age = (time - heal.start()) / .56f;
         if (age < 0 || age >= 1 || heal.id() >= units.size()) return;
         Unit u = units.get(heal.id());
         if (u.hp() <= 0) return;
-        int from = u.id() < last.size() && !(u.skill() && u.piece().form().skill == Form.Skill.BLINK)
-                ? last.get(u.id()).cell() : u.cell();
-        float travel = Court.travel(u, progress);
-        float x = MathHelper.lerp(travel, Board.x(from), Board.x(u.cell()));
-        float z = MathHelper.lerp(travel, Garden.z(from), Garden.z(u.cell()));
+        float x = positions.x[u.id()], z = positions.z[u.id()];
         boolean strong = heal.amount() * 10 >= u.max();
         if (hearts) {
             sprite(m, out, x + .36f, 1.08f + age * .82f, z,

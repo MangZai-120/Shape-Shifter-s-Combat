@@ -90,7 +90,39 @@ final class Court {
         }
     }
 
-    // Each original fighter can call up to two companions over a whole battle.
+    // Adjacent allies swapping cells follow opposite arcs. Use the same ground
+    // positions for their models, shadows, health bars and attached effects.
+    static final class Positions {
+        final float[] x = new float[Board.SIZE], z = new float[Board.SIZE];
+        private final boolean[] passing = new boolean[Board.SIZE];
+
+        void update(List<Unit> units, List<Unit> last) {
+            for (Unit u : units) {
+                int id = u.id();
+                passing[id] = false;
+                if (id >= last.size() || u.exchanged() || u.hp() <= 0) continue;
+                int from = last.get(id).cell();
+                if (Board.distance(from, u.cell()) != 1) continue;
+                for (Unit v : units) {
+                    if (v.cell() == from && v.enemy() == u.enemy() && v.hp() > 0 && v.id() < last.size()
+                            && last.get(v.id()).cell() == u.cell()) {
+                        passing[id] = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        void sample(Unit u, Unit prev, float t) {
+            float x0 = Board.x(prev.cell()), z0 = Garden.z(prev.cell());
+            float dx = Board.x(u.cell()) - x0, dz = Garden.z(u.cell()) - z0;
+            float bend = passing[u.id()] ? 1.15f * t * (1 - t) : 0;
+            x[u.id()] = x0 + dx * t - dz * bend;
+            z[u.id()] = z0 + dz * t + dx * bend;
+        }
+    }
+
+    private final Positions positions = new Positions();
     private final SkillEffects effects = new SkillEffects();
     private final Fighter[] actors = new Fighter[Board.SIZE];
 
@@ -183,6 +215,7 @@ final class Court {
     void update(View game, List<Unit> previous, float time) {
         // Changes to stars, charge, ring time and the set of units arrive with a snapshot.
         barsDirty = true;
+        positions.update(game.units(), previous);
         effects.update(game.units(), previous, time);
         for (Unit u : game.units()) {
             if (actors[u.id()] == null || previous.size() <= u.id() || game.phase() == Phase.PLAN)
@@ -196,12 +229,10 @@ final class Court {
         var shadows = buffers.getBuffer(RenderLayer.getEntityTranslucent(SHADOW));
         var entry = m.peek();
         for (Unit u : view.units()) {
+            positions.sample(u, previous(last, u), travel(u, progress));
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
-            Unit prev = previous(last, u);
-            float travel = travel(u, progress);
-            float x = MathHelper.lerp(travel, Board.x(prev.cell()), Board.x(u.cell()));
-            float z = MathHelper.lerp(travel, Garden.z(prev.cell()), Garden.z(u.cell()));
+            float x = positions.x[u.id()], z = positions.z[u.id()];
             for (int i = 0; i < 4; i++) {
                 float sx = i >= 2 ? 1 : -1;
                 float sz = i == 0 || i == 3 ? -1 : 1;
@@ -215,16 +246,16 @@ final class Court {
         for (Unit u : view.units()) {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
-            Unit prev = previous(last, u);
             float travel = travel(u, progress);
-            float px = MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
-            float py = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
+            float z = positions.z[u.id()];
+            float px = Garden.x(positions.x[u.id()], z);
+            float py = Garden.y(z);
             float height = leaping(u) ? 5.6f * travel * (1 - travel) : 0;
             float pop = view.phase() == Phase.PLAN ? UpgradeEffects.bounce(upgrades.progress(u.cell(), u.piece(), now)) : 0;
             actors[u.id()].render(m, buffers, u, px, py, height, time, pop);
         }
         buffers.draw();
-        effects.render(m, buffers, view.units(), last, progress, time);
+        effects.render(m, buffers, view.units(), last, positions, progress, time);
     }
 
     void drawLabels(DrawContext ctx, View view, List<Unit> last, float progress, int draggedSlot, float time) {
@@ -244,10 +275,11 @@ final class Court {
                 barsDirty |= f.layout(Math.round(x(u.cell())), top, hp, u.shield(), false, -1);
                 continue;
             }
-            Unit prev = previous(last, u);
             float travel = travel(u, progress);
-            int x = (int) MathHelper.lerp(travel, x(prev.cell()), x(u.cell()));
-            f.labelY = MathHelper.lerp(travel, y(prev.cell()), y(u.cell()));
+            positions.sample(u, previous(last, u), travel);
+            float z = positions.z[u.id()];
+            int x = (int) Garden.x(positions.x[u.id()], z);
+            f.labelY = Garden.y(z);
             if (leaping(u)) f.labelY -= 45f * travel * (1 - travel);
             hasText |= time >= f.changed && time - f.changed < .49f;
             int hp = time < f.changed ? f.beforeHp : u.hp();
