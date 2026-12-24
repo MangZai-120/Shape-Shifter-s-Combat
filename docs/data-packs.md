@@ -1,6 +1,6 @@
 # 幻形者大战数据包编写指南
 
-适用于 Minecraft Java 1.20.1、Fabric、幻形者大战 1.0.0 数据驱动版。服务器和每位玩家都需要这一版模组以及前置。数据包放在服务器世界中，单人游戏放在对应存档中。服主修改平衡、添加棋子或设计加成卡时，无须重新编译模组。
+适用于 Minecraft Java 1.20.1、Fabric、幻形者大战 1.1.1。服务器和每位玩家都需要这一版模组以及前置。数据包放在服务器世界中，单人游戏放在对应存档中。服主修改平衡、添加棋子或设计加成卡时，无须重新编译模组。
 
 ## 先试一盘
 
@@ -148,7 +148,7 @@
 | op | amount 的含义 |
 | --- | --- |
 | gold、xp、rerolls | 发给棋手的金锭、经验或免费刷新次数。可接经济事件和主动战斗事件 |
-| interest | 换轮结息。每存 `per` 金锭获得 amount 金锭，最多 `cap` 金锭 |
+| interest | 仅用于 `round`。每存 `per` 金锭额外获得 `amount` 金锭，最多 `cap` 金锭，与基础利息独立封顶后相加 |
 | hp_percent、attack_percent、healing_percent、armor_percent | 常驻的生命、攻击、受治疗增幅和减伤百分比。减伤上限 90% |
 | charge、charge_reduction、root_reduction_ticks | 增加充能、降低施法所需层数、减少定身刻数。后两者为常驻属性，增加充能也可用于战斗动作 |
 | regen_percent、lifesteal_percent、skill_damage_percent、song_percent | 常驻的普攻自愈、吸血、技能追加伤害、出手治疗最虚弱队友的倍率 |
@@ -203,6 +203,7 @@
 | life、starting_gold、starting_level | 棋手初始生命、金锭与等级 |
 | first_plan_seconds、plan_seconds、battle_seconds、result_ticks | 首轮布阵、其余布阵、战斗时间上限和结算停留时间，最后一项按刻计算 |
 | round_gold、win_gold、loss_rerolls、round_xp | 换轮收入、胜利额外收入、失败免费刷新和经验 |
+| interest_per、interest_amount、interest_cap | 基础利息的存款间隔、每档收益和收益上限。默认分别为 10、2、6。前两项为 1 至 999，上限为 0 至 999，设为 0 只关闭基础利息 |
 | xp_cost、xp_per_buy、reroll_cost、xp_to_level | 经验价格、每次购买量、刷新价格、1 至 5 级各自升级所需经验 |
 | star_percent、sale_copies | 一至三星属性百分比和出售时折算的棋子份数 |
 | draft_rounds | 递增的三选一回合列表，最多三次，空数组关闭发牌 |
@@ -210,6 +211,8 @@
 | shop_chances | 六行依次为 1 至 6 级，四列依次为 1 至 4 费。每行四个整数合计 100 |
 | opening_shop | 开局前 0 至 5 个商店格各自的保底形态 ID 列表。未指定的格子照常随机 |
 | shield_ticks、root_immunity_ticks、exposed_percent、burn_percent | 默认护盾时长、定身保护时长、易伤增幅、每秒灼烧伤害相对攻击的倍率 |
+
+换轮时，基础利息和卡牌利息都按发放新一轮收入前的金锭余额计算，未满一档的部分舍去。交战期间的买卖会改变余额。默认规则下，持有「积少成多」并剩余 29 金锭时，本轮利息为 4 + 2 = 6 金锭。即使换轮时「金脉」再给 1 金锭，也不会提前进入 30 金锭档。
 
 每场保留 8 席、最多 6 枚上阵、8 个备战格和最高三星。服务器校验并固定每局定义，购买和出售按 ID 核对，升星通知对其他人隐藏格位。数据量按合并后的 JSON 字符数计，每套定义上限 196608 个字符。请把图片、模型和音频放入资源包。
 

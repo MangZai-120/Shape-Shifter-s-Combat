@@ -21,7 +21,7 @@
           "op": "interest",
           "amount": 1,
           "per": 10,
-          "cap": 2
+          "cap": 3
         }
       ]
     }

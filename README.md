@@ -12,7 +12,7 @@ Original work in this repository is licensed under [MIT + NO CLAUDE (MITNC-1.0)]
 
 The mod ID is `shape_shifters_combat`. This build only loads boards, masters and friend lists saved under the current ID. Back up older worlds before opening them. Data from the previous development ID will not migrate automatically.
 
-客户端和服务器都要安装同一份 `shape-shifters-combat-1.0.0.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。本次更新增加了大厅、房规和观战消息。旧包也叫 1.0.0，请给所有人同步同一份新文件。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
+客户端和服务器都要安装同一份 `shape-shifters-combat-1.1.1.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。升级时移除旧版 JAR，并同步更新服务器和所有客户端。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
 
 ## 数据包
 
@@ -26,7 +26,9 @@ The server can add forms, abilities, perks and bonds with a [data pack](examples
 
 在 Minecraft 的「选项 → 语言」中切换「简体中文」或「English (US)」。每位棋手都可以自己选择语言，聊天邀请和对局提示也会跟随接收者的设置。玩家名和命令保持原样。
 
-Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Install the same build of `shape-shifters-combat-1.0.0.jar` on the server and all clients, even if your old file has the same version number.
+Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Replace the previous JAR with `shape-shifters-combat-1.1.1.jar` on the server and all clients.
+
+**1.1.1** — Added an interest system. Save 10, 20 or 30 gold at round end to earn 2, 4 or 6 gold in interest. Nest Egg adds 1, 2 or 3 more, for a maximum of 9 gold per round.
 
 ## 射程与技能
 
@@ -169,7 +171,7 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
    悬停左侧任一羁绊即可查看已上阵、备战中和未拥有的形态，以及距离下一档还差几种。上阵任意 2 或 4 种符合条件的形态即可强化对应棋子，同一形态只计一次，备战棋子不计入。
 3. 首轮布阵 45 秒，此后 35 秒，按空格或「准备就绪」确认。全员就绪提前开始。默认交战每 10 刻推进一步，最多 60 步，在正常服速下为 30 秒。一方包括召唤物在内全部阵亡时结束本场交锋。超时先比较双方存活的正式棋子数，再比这些棋子的剩余生命百分比之和。双方都没有正式棋子时，对召唤物使用相同规则。奇数人时，一人对战另一位棋手的阵容镜像，镜像不会给原主重复扣血。
 4. 每人 30 体力。战败扣除 4 + 回合数除以 3 向下取整 + 对手存活的正式棋子数。平局双方扣除 2 + 回合数除以 3 向下取整。体力耗尽淘汰，同轮出局按扣血后的剩余体力排序，同分抽签。只剩一位棋手时决出冠军。若所有真人都已离席，则回收棋局。
-5. 换轮时获得 7 金锭和 2 经验。胜利再加 1 金锭，落败后下一轮可免费刷新一次。只有选了「积少成多」才有存款收益。刷新时优先使用当轮免费次数，用尽后每次消耗 2 金锭。购买 4 经验花费 4 金锭。锁定让商店保留到下一轮。等级等于上阵上限，最高 6 级，召唤物不占名额。
+5. 换轮时获得 7 金锭和 2 经验。胜利再加 1 金锭，落败后下一轮可免费刷新一次。换轮发钱前存够 10、20、30 金锭，分别获得 2、4、6 金锭利息。「积少成多」可将总利息提高到 3、6、9 金锭。金锭旁会预览利息，交战期间买卖也会改变预览。刷新时优先使用当轮免费次数，用尽后每次消耗 2 金锭。购买 4 经验花费 4 金锭。锁定让商店保留到下一轮。等级等于上阵上限，最高 6 级，召唤物不占名额。
 6. 开战时，上阵数量不足就从备战区自动补满，优先取星级高的棋子，同星先取费用高的，再同分取备战区靠左的。从己方最下排左端开始向右找空格，整排满后再从上一排左端继续。不会挪动已上阵棋子，也不会自动购买。只有备战棋子也可点准备。若一枚棋子都没有，超时后本轮落败，双方皆空则平局。
 7. 交战时商店移到左侧，按 D 可在商店和羁绊栏之间切换。本轮商品、已售空位、剩余免费刷新次数和锁定状态都会保留。仍可招募、刷新、锁店和购买经验。可从备战区拖动出售，有上阵名额时还可拖到己方空格预排下一轮。参战棋子不能移动或出售，本轮战斗沿用开战时的阵容，合星和预排都在下轮生效。
 
@@ -189,7 +191,7 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
 | 驱散 | 攻击提高 5%，对召唤物增伤 50% |
 | 追击 | 对血量低于一半的敌人增伤 18% |
 | 勤学 | 立即获得 2 经验，此后每轮多得 1 经验。满级时不再抽到 |
-| 积少成多 | 换轮发放收入前，每存 10 金锭多得 1 金锭，最多 2 金锭 |
+| 积少成多 | 每存 10 金锭额外获得 1 金锭利息，最多额外获得 3 金锭，与基础利息叠加 |
 | 回收行家 | 每轮首次出售棋子多得 1 金锭，出售预览已计入奖励 |
 | 升星工坊 | 每次升星获得 1 金锭，连升两星得 2 金锭 |
 | 先锋壁垒 | 近战棋子开战时获得自身生命上限 12% 的护盾，持续 5 秒 |

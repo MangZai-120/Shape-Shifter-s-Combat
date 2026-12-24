@@ -123,7 +123,7 @@ final class TableScreen extends Screen {
                 else if (offers[i] == null || offers[i].form() != form) offers[i] = new Piece(form, 1);
             }
             if (game == null || next.phase() != game.phase() || next.round() != game.round() || next.opponent() != game.opponent()
-                    || !next.seats().equals(game.seats()) || next.coins() != game.coins()
+                    || !next.seats().equals(game.seats()) || next.coins() != game.coins() || !next.cards().equals(game.cards())
                     || next.xp() != game.xp() || !Arrays.equals(next.slots(), game.slots())
                     || shopCached && (!Arrays.equals(next.shop(), game.shop())
                     || !Arrays.equals(next.shopHints(), game.shopHints()))) panels.invalidate();
@@ -900,7 +900,13 @@ final class TableScreen extends Screen {
             return;
         }
         Vanilla.item(c, Items.GOLD_INGOT, 30, 439, 24);
-        left(c, I18n.translate("shape_shifters_combat.hud.gold", game.coins()), 64, 444, 1.69f, GOLD);
+        if (game.seats().get(game.me()).rank() == 0) {
+            int interest = catalog.rules.interest(game.coins(), game.round() + 1, game.cards());
+            fit(c, tr("hud.gold", game.coins()), 59, 444, 65, 1.69f, GOLD);
+            fit(c, tr("hud.interest", interest), 129, 444, 68, 1.55f, INK);
+        } else {
+            fit(c, tr("hud.gold", game.coins()), 64, 444, 132, 1.69f, GOLD);
+        }
 
         panel(c, 12, 481, W - 24, 122);
         left(c, I18n.translate("shape_shifters_combat.hud.level", level), 32, 499, 2, INK);
@@ -1302,13 +1308,15 @@ final class TableScreen extends Screen {
             I18n.translate("shape_shifters_combat.guide.effects"),
             I18n.translate("shape_shifters_combat.guide.bonds"),
             I18n.translate("shape_shifters_combat.guide.income", catalog.rules.roundGold, catalog.rules.winGold, catalog.rules.lossRerolls),
+            catalog.rules.interestCap == 0 ? tr("guide.interest_off")
+                    : tr("guide.interest", catalog.rules.interestPer, catalog.rules.interestAmount, catalog.rules.interestCap),
             I18n.translate("shape_shifters_combat.guide.perks", catalog.rules.draftRounds.stream().map(String::valueOf).collect(Collectors.joining(" / "))),
             I18n.translate("shape_shifters_combat.guide.level", catalog.rules.roundXp, catalog.rules.xpPerBuy, catalog.rules.xpCost, Board.MAX_LEVEL, Board.MAX_LEVEL),
             I18n.translate("shape_shifters_combat.guide.fight", game != null ? game.battleSeconds() : lobby.settings().battleSeconds(catalog.rules)),
             I18n.translate("shape_shifters_combat.guide.mirror"),
             I18n.translate("shape_shifters_combat.guide.world")
         };
-        for (int i = 0; i < lines.length; i++) fit(c, lines[i], 245, 136 + i * 22, 594, 1.65f, i % 2 == 0 ? PAPER : MUTED);
+        for (int i = 0; i < lines.length; i++) fit(c, lines[i], 245, 132 + i * 21, 594, 1.65f, i % 2 == 0 ? PAPER : MUTED);
         button(c, 450, 473, 180, 40, I18n.translate("shape_shifters_combat.guide.back"), MINT, () -> help = false);
     }
 

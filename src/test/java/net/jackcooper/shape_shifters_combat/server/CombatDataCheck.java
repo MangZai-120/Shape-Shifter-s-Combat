@@ -1,6 +1,10 @@
 package net.jackcooper.shape_shifters_combat.server;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -66,6 +70,65 @@ public final class CombatDataCheck {
         reject("skills/pack", "{\"summon\":\"shape_shifters_combat:red\"}", "summon");
         reject("cards/market", "{\"effects\":[{\"on\":\"sell\",\"actions\":[{\"op\":\"run\",\"amount\":1}]}],\"description\":\"bad\"}", "unknown op");
         reject("rules", "{\"shop_chances\":[]}", "shop_chances");
+        reject("rules", "{\"interest_per\":0}", "interest_per");
+        reject("rules", "{\"interest_amount\":-1}", "interest_amount");
+        reject("rules", "{\"interest_cap\":-1}", "interest_cap");
+    }
+
+    private static JsonObject language(String locale) throws IOException {
+        String path = "/assets/shape_shifters_combat/lang/" + locale + ".json";
+        try (var stream = CombatDataCheck.class.getResourceAsStream(path)) {
+            check(stream != null, path);
+            return JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private static void interest() {
+        Catalog book = Catalog.bundled();
+        int[][] cases = {{0,0,0}, {9,0,0}, {10,2,3}, {19,2,3}, {20,4,6}, {29,4,6}, {30,6,9}, {100,6,9}};
+        for (int[] row : cases) {
+            for (int column = 1; column <= 2; column++) {
+                Squad s = team(book, "saver");
+                s.coins = row[0];
+                if (column == 2) s.cards.add(book.cards.get(MOD + "savings"));
+                int preview = book.rules.interest(s.coins, 2, s.cards);
+                check(preview == row[column], "interest preview at " + row[0] + " column " + column);
+                s.nextTurn(2, true, false);
+                check(s.coins == row[0] + 7 + 1 + preview, "win payout at " + row[0]);
+            }
+        }
+        Squad s = team(book, "trader");
+        s.cards.add(book.cards.get(MOD + "mine"));
+        s.cards.add(book.cards.get(MOD + "savings"));
+        s.coins = 20;
+        check(s.trade(new Wire.Command(UUID.randomUUID(), "buy", 0, 0, s.shop[0].id)) && s.coins == 19,
+                "purchase crosses interest threshold");
+        s.nextTurn(2, false, true);
+        check(s.coins == 19 + 7 + 3 + 1 && s.freeRolls == 1, "mine cannot raise closing balance for interest");
+        s.nextTurn(3, false, false);
+        check(s.coins == 30 + 7 + 9 && s.freeRolls == 0, "draw earns interest on the new balance");
+
+        var builder = new Catalog.Builder();
+        Identifier rules = new Identifier(MOD + "shape_shifters_combat/rules.json");
+        builder.apply(rules, "{\"interest_per\":5,\"interest_amount\":3,\"interest_cap\":8}");
+        Catalog custom = builder.build();
+        check(custom.rules.interest(10, 2, List.of()) == 6 && custom.rules.interest(15, 2, List.of()) == 8,
+                "custom rate and cap");
+        builder.apply(rules, "{\"interest_cap\":0}");
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/cards/savings.json"), """
+                {"description":"test","effects":[{"on":"round","once":"player","when":{"every_round":2},
+                 "actions":[{"op":"gold","amount":1},{"op":"interest","per":10,"amount":1,"cap":3}]}]}
+                """);
+        Catalog onlyCards = builder.build();
+        s = team(onlyCards, "bonus");
+        s.cards.add(onlyCards.cards.get(MOD + "savings"));
+        s.coins = 29;
+        check(onlyCards.rules.interest(29, 2, s.cards) == 2 && onlyCards.rules.interest(29, 3, s.cards) == 0,
+                "disabled base and conditional card");
+        s.nextTurn(2, false, false);
+        check(s.coins == 29 + 7 + 1 + 2, "mixed effect paid once");
+        s.nextTurn(3, false, false);
+        check(s.coins == 39 + 7, "odd round skips mixed effect");
     }
 
     private static void shop(Catalog pack) {
@@ -125,7 +188,7 @@ public final class CombatDataCheck {
         var changes = sample(path);
         changes.apply(new Identifier("frostbound:shape_shifters_combat/forms/bell_fox.json"), "{\"health\":199}");
         changes.apply(new Identifier(MOD + "shape_shifters_combat/skills/blink.json"), "{\"params\":{\"damage\":345}}");
-        changes.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"), "{\"starting_gold\":19}");
+        changes.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"), "{\"starting_gold\":19,\"interest_per\":5}");
         Catalog next = changes.build();
         Match fresh = new Match(List.of("one"), List.of(player), next);
         check(old.view(player).coins() == 12 && old.view(player).shop()[0].hp == 156, "old match retained");
@@ -135,6 +198,8 @@ public final class CombatDataCheck {
         String json = Wire.encode(new Wire.State(UUID.randomUUID(), true, null, fresh.view(player)));
         check(!json.contains("params") && !json.contains("health"), "state sends IDs only");
         Wire.View client = Wire.decoder(copy).fromJson(json, Wire.State.class).game();
+        check(copy.rules.interest(client.coins(), client.round() + 1, client.cards()) == 6
+                && old.catalog.rules.interest(19, 2, List.of()) == 2, "interest sync and per-match rules");
         check(client.shop()[0] == copy.forms.get(FOX), "canonical client reference");
         check(client.units().isEmpty(), "opponent formation hidden");
     }
@@ -441,7 +506,10 @@ public final class CombatDataCheck {
     }
 
     public static void main(String[] args) throws IOException {
+        check(language("en_us").keySet().equals(language("zh_cn").keySet()), "English and Chinese translation keys");
         defaults();
+        interest();
+        System.out.println("Interest tiers, stacking, shop spending, round rewards and overrides passed.");
         lobbyReady();
         openingPairs();
         matchmaking();

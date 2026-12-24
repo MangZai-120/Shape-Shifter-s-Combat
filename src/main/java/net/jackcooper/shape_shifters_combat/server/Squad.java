@@ -86,7 +86,7 @@ final class Squad {
         if (!offers.contains(card) || cards.contains(card)) return;
         cards.add(card);
         offers = List.of();
-        economy(card, Event.PICK, false, coins);
+        economy(card, Event.PICK, false);
         notice = Text.translatable("shape_shifters_combat.match.picked", card.name);
     }
 
@@ -104,28 +104,24 @@ final class Squad {
     }
 
     // Preview and settlement take the same path. Only a real transaction consumes a once-per-player reward.
-    private int economy(Card card, Event event, boolean preview, int balance) {
+    private int economy(Card card, Event event, boolean preview) {
         int gold = 0;
         for (Effect e : card.effects) {
-            if (e.event != event || round % e.everyRound != 0 || used.contains(e)) continue;
+            if (!e.triggers(event, round) || used.contains(e)) continue;
             if (!preview) claim(e);
             for (Effect.Action a : e.actions) {
-                if (a.op() == Effect.Op.INTEREST) {
-                    int interest = Math.min(a.cap(), balance / a.per() * a.amount());
-                    if (!preview) coins += interest;
-                    gold += interest;
-                } else {
-                    if (a.op() == Effect.Op.GOLD) gold += a.amount();
-                    if (!preview) award(a);
-                }
+                // nextTurn pays all interest together, including cards with mixed actions.
+                if (a.op() == Effect.Op.INTEREST) continue;
+                if (a.op() == Effect.Op.GOLD) gold += a.amount();
+                if (!preview) award(a);
             }
         }
         return gold;
     }
 
     private int rewards(Event event, boolean preview) {
-        int balance = coins, gold = 0;
-        for (Card card : cards) gold += economy(card, event, preview, balance);
+        int gold = 0;
+        for (Card card : cards) gold += economy(card, event, preview);
         return gold;
     }
 
@@ -176,7 +172,8 @@ final class Squad {
     void nextTurn(int round, boolean win, boolean loss) {
         this.round = round;
         used.clear();
-        int income = rules.roundGold + (win ? rules.winGold : 0);
+        int interest = rules.interest(coins, round, cards);
+        int income = rules.roundGold + (win ? rules.winGold : 0) + interest;
         freeRolls = loss ? rules.lossRerolls : 0;
         int extra = rewards(Event.ROUND, false);
         coins += income;
@@ -185,6 +182,7 @@ final class Squad {
         if (!lock) refresh();
         ready = lock = false;
         var earnings = Text.translatable("shape_shifters_combat.match.income", income);
+        if (interest > 0) earnings.append(Text.translatable("shape_shifters_combat.match.interest", interest));
         if (win && rules.winGold > 0) earnings.append(Text.translatable("shape_shifters_combat.match.win_bonus", rules.winGold));
         if (freeRolls > 0) earnings.append(Text.translatable("shape_shifters_combat.match.rerolls", freeRolls));
         notice = earnings;

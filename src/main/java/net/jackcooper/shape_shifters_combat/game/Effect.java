@@ -105,6 +105,10 @@ public final class Effect {
         return d.has("effects") ? d.children("effects", 1, 16).stream().map(Effect::new).toList() : List.of();
     }
 
+    public boolean triggers(Event at, int round) {
+        return event == at && round % everyRound == 0;
+    }
+
     public boolean applies(Form f) {
         if (actor != Kind.ANY && (actor == Kind.SUMMON) != f.summon()) return false;
         if (form != null && !form.equals(f.id)) return false;

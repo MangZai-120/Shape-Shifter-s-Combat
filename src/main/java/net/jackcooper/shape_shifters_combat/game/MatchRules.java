@@ -8,6 +8,7 @@ import java.util.List;
 public final class MatchRules {
     public final int life, startingGold, startingLevel, firstPlanTicks, planTicks, battleSeconds, resultTicks;
     public final int roundGold, winGold, lossRerolls, roundXp, xpCost, xpPerBuy, rerollCost;
+    public final int interestPer, interestAmount, interestCap;
     public final int lossDamage, drawDamage, damageInterval, shieldTicks, rootImmunityTicks, exposedPercent, burnPercent;
     public final List<Integer> draftRounds;
     final List<List<String>> opening;
@@ -17,6 +18,7 @@ public final class MatchRules {
     MatchRules(Definition d) {
         d.fields("life","starting_gold","starting_level","first_plan_seconds","plan_seconds","battle_seconds",
                 "result_ticks","round_gold","win_gold","loss_rerolls","round_xp","xp_cost","xp_per_buy",
+                "interest_per","interest_amount","interest_cap",
                 "reroll_cost","xp_to_level","star_percent","sale_copies","draft_rounds","loss_damage","draw_damage",
                 "damage_interval","shop_chances","opening_shop","shield_ticks","root_immunity_ticks","exposed_percent","burn_percent");
         life = d.integer("life", 1, 999);
@@ -27,6 +29,9 @@ public final class MatchRules {
         battleSeconds = d.integer("battle_seconds", 1, 300);
         resultTicks = d.integer("result_ticks", 1, 1200);
         roundGold = d.integer("round_gold", 0, 999);
+        interestPer = d.integer("interest_per", 1, 999);
+        interestAmount = d.integer("interest_amount", 1, 999);
+        interestCap = d.integer("interest_cap", 0, 999);
         winGold = d.integer("win_gold", 0, 99);
         lossRerolls = d.integer("loss_rerolls", 0, 10);
         roundXp = d.integer("round_xp", 0, 100);
@@ -67,6 +72,21 @@ public final class MatchRules {
 
     private static List<Integer> numbers(Definition d, String k, int lo, int hi, int min, int max) {
         return d.list(k, lo, hi).stream().map(v -> d.integer(k, v, min, max)).toList();
+    }
+
+    // The HUD and server use the same closing balance, before any new-round rewards.
+    public int interest(int balance, int payoutRound, List<Card> cards) {
+        int total = Math.min(interestCap, balance / interestPer * interestAmount);
+        for (Card card : cards) {
+            for (Effect effect : card.effects) {
+                if (!effect.triggers(Effect.Event.ROUND, payoutRound)) continue;
+                for (Effect.Action action : effect.actions) {
+                    if (action.op() == Effect.Op.INTEREST)
+                        total += Math.min(action.cap(), balance / action.per() * action.amount());
+                }
+            }
+        }
+        return total;
     }
 
     public int xpNeeded(int level) { return level == Board.MAX_LEVEL ? 0 : xp.get(level - 1); }
