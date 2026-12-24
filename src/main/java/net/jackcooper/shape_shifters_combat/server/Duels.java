@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
 import net.jackcooper.shape_shifters_combat.Wire;
+import net.jackcooper.shape_shifters_combat.Wire.Mode;
 import net.jackcooper.shape_shifters_combat.master.MasterEntity;
 import net.minecraft.command.argument.UuidArgumentType;
 import net.minecraft.entity.player.PlayerEntity;
@@ -21,7 +22,9 @@ import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 
 public final class Duels {
@@ -33,6 +36,8 @@ public final class Duels {
     private static final Map<UUID, Long> NEXT_INVITE = new HashMap<>();
     private static final Map<Invite, Long> RETRY_AFTER = new HashMap<>();
     private static final Map<UUID, Integer> ACTIONS = new HashMap<>();
+    static final MatchQueue QUEUE = new MatchQueue();
+    private static final Random MATCH_RANDOM = new Random();
 
     private Duels() {}
 
@@ -45,8 +50,16 @@ public final class Duels {
                 return ActionResult.PASS;
             }
             if (player instanceof ServerPlayerEntity host && entity instanceof ServerPlayerEntity target && host.isAlive()) {
-                open(host, null);
-                invite(host, SEATED.get(host.getUuid()), target);
+                Friends friends = Friends.get(host.getServer());
+                if (!friends.linked(host.getUuid(), target.getUuid())) {
+                    host.sendMessage(friends.act(host, "addfriend", target.getUuid()));
+                } else {
+                    Room room = SEATED.get(host.getUuid());
+                    if (room == null || room.roster.mode == Mode.HALL && !QUEUE.contains(host.getUuid())) {
+                        room = create(host, Mode.PRIVATE, null);
+                    } else if (room.roster.privateRoom()) room.send(host, true);
+                    invite(host, room, target);
+                }
             }
             return ActionResult.success(world.isClient);
         });
@@ -77,6 +90,7 @@ public final class Duels {
             ACTIONS.clear();
             NEXT_INVITE.clear();
             RETRY_AFTER.clear();
+            QUEUE.clear();
         });
     }
 
@@ -90,24 +104,30 @@ public final class Duels {
     public static void open(ServerPlayerEntity player, MasterEntity master) {
         if (!player.isAlive() || player.isSpectator()) return;
         Room room = SEATED.get(player.getUuid());
-        if (room != null) {
+        if (room != null && !(master != null && room.roster.mode == Mode.HALL)) {
             room.send(player, true);
             return;
         }
-        room = new Room(player.getServer(), master);
+        create(player, master == null ? Mode.HALL : Mode.MASTER, master);
+    }
+
+    private static Room create(ServerPlayerEntity player, Mode mode, MasterEntity master) {
+        if (SEATED.containsKey(player.getUuid())) leave(player, false);
+        Room room = new Room(player.getServer(), mode, master);
         ROOMS.put(room.id, room);
         join(player, room);
+        return room;
     }
 
     static boolean available(ServerPlayerEntity player) {
         Room room = SEATED.get(player.getUuid());
-        return player.isAlive() && !player.isSpectator() && !player.isDisconnected()
-                && (room == null || room.waiting() && room.members.size() == 1);
+        return player.isAlive() && !player.isSpectator() && !player.isDisconnected() && !QUEUE.contains(player.getUuid())
+                && (room == null || room.waiting() && room.roster.size() == 1);
     }
 
     private static void join(ServerPlayerEntity player, Room room) {
         UUID id = player.getUuid();
-        cancelInvites(id);
+        if (room.roster.mode != Mode.HALL) cancelInvites(id);
         SEATED.put(id, room);
         room.join(player);
     }
@@ -119,25 +139,48 @@ public final class Duels {
     private static void act(ServerPlayerEntity player, Wire.Command command) {
         UUID id = player.getUuid();
         Room room = SEATED.get(id);
-        if (room == null || !room.id.equals(command.room()) || ACTIONS.merge(id, 1, Integer::sum) > 12) return;
+        if (ACTIONS.merge(id, 1, Integer::sum) > 12) return;
+        // Finished matches release their seats before the player dismisses the results.
+        if (command.action().equals("hall") && (room == null || room.id.equals(command.room()))) {
+            create(player, Mode.HALL, null);
+            return;
+        }
+        if (room == null || !room.id.equals(command.room())) return;
         switch (command.action()) {
+            case "room" -> {
+                if (room.roster.mode == Mode.HALL && !QUEUE.contains(id)) create(player, Mode.PRIVATE, null);
+            }
+            case "queue", "unqueue" -> {
+                if (room.roster.mode != Mode.HALL) return;
+                if (command.action().equals("queue")) {
+                    if (!available(player)) return;
+                    QUEUE.join(id, player.getServer().getOverworld().getTime());
+                } else QUEUE.remove(id);
+                room.send(player, false);
+            }
+            case "setting" -> room.configure(id, command.a(), command.b());
             case "leave" -> leave(player, true);
             case "refresh" -> room.send(player, false);
             case "directory", "addfriend", "acceptfriend", "declinefriend", "unfriend", "cancelfriend" ->
                     room.manage(player, command);
             case "invite" -> invite(player, room, player.getServer().getPlayerManager().getPlayer(command.target()));
-            case "start" -> start(player);
+            case "lobby_ready" -> room.ready(id, command.a());
+            case "lobby_cancel" -> room.cancel(id);
+            case "start" -> start(player, command.a());
             default -> room.play(player, command);
         }
     }
 
     private static void invite(ServerPlayerEntity sender, Room room, ServerPlayerEntity target) {
-        if (room == null || !room.waiting()) return;
+        if (room == null || !room.waiting() || !room.roster.privateRoom()) return;
         UUID host = sender.getUuid();
         long now = sender.getServer().getOverworld().getTime();
         Text notice;
         if (!room.host().equals(host)) notice = Text.translatable("shape_shifters_combat.invite.host");
-        else if (target == null || target == sender || !available(target)) notice = Text.translatable("shape_shifters_combat.invite.busy");
+        else if (target == null || target == sender || !available(target) || room.roster.size() >= room.roster.capacity())
+            notice = Text.translatable("shape_shifters_combat.invite.busy");
+        else if (!Friends.get(sender.getServer()).linked(host, target.getUuid()))
+            notice = Text.translatable("shape_shifters_combat.invite.friends_only");
         else if (room.invitations.getOrDefault(target.getUuid(), 0L) > now) notice = Text.translatable("shape_shifters_combat.invite.pending");
         else if (NEXT_INVITE.getOrDefault(host, 0L) > now) notice = Text.translatable("shape_shifters_combat.invite.cooldown");
         else {
@@ -165,8 +208,8 @@ public final class Duels {
         Room room = ROOMS.get(roomId);
         UUID id = player.getUuid();
         long now = player.getServer().getOverworld().getTime();
-        if (room == null || !room.waiting() || room.members.size() >= Room.CAPACITY
-                || room.invitations.getOrDefault(id, 0L) <= now) {
+        if (room == null || !room.waiting() || !room.roster.privateRoom() || room.roster.size() >= room.roster.capacity()
+                || room.invitations.getOrDefault(id, 0L) <= now || !Friends.get(player.getServer()).linked(room.host(), id)) {
             player.sendMessage(Text.translatable("shape_shifters_combat.invite.expired"));
             return 0;
         }
@@ -186,13 +229,17 @@ public final class Duels {
         return 1;
     }
 
-    private static int start(ServerPlayerEntity player) {
+    private static int start(ServerPlayerEntity player, Integer revision) {
         Room room = SEATED.get(player.getUuid());
-        if (room == null || !room.waiting() || !room.host().equals(player.getUuid())) {
+        if (room == null || !room.waiting() || !room.roster.privateRoom() || !room.host().equals(player.getUuid())) {
             player.sendMessage(Text.translatable("shape_shifters_combat.invite.cannot_start"));
             return 0;
         }
-        room.start();
+        if (!room.confirm(player, revision == null ? room.roster.revision() : revision)) {
+            player.sendMessage(Text.translatable("shape_shifters_combat.lobby.check_ready"));
+            room.send(player, false);
+            return 0;
+        }
         return 1;
     }
 
@@ -204,14 +251,47 @@ public final class Duels {
             return 0;
         }
         room.leave(id);
-        if (room.members.isEmpty()) ROOMS.remove(room.id);
+        if (room.roster.size() == 0) ROOMS.remove(room.id);
         if (close) Wire.send(player, room.id, false, null, null, null);
         return 1;
+    }
+
+    private static int cancel(ServerPlayerEntity player) {
+        Room room = SEATED.get(player.getUuid());
+        if (room != null && QUEUE.contains(player.getUuid())) {
+            QUEUE.remove(player.getUuid());
+            room.send(player, false);
+            player.sendMessage(Text.translatable("shape_shifters_combat.queue.cancelled"));
+            return 1;
+        }
+        boolean changed = room != null && room.cancel(player.getUuid());
+        player.sendMessage(Text.translatable(changed ? "shape_shifters_combat.lobby.cancelled"
+                : "shape_shifters_combat.lobby.no_ready"));
+        return changed ? 1 : 0;
     }
 
     private static void tick(MinecraftServer server) {
         ACTIONS.clear();
         long now = server.getOverworld().getTime();
+        if (QUEUE.size() > 0) {
+            QUEUE.removeIf(id -> {
+                ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+                Room room = SEATED.get(id);
+                return player == null || player.isDisconnected() || !player.isAlive() || player.isSpectator()
+                        || room == null || room.roster.mode != Mode.HALL;
+            });
+            List<UUID> group = QUEUE.poll(now, MATCH_RANDOM);
+            if (!group.isEmpty()) {
+                Room match = new Room(server, Mode.PUBLIC, null);
+                ROOMS.put(match.id, match);
+                for (UUID id : group) {
+                    ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+                    leave(player, false);
+                    join(player, match);
+                }
+                match.startPublic();
+            }
+        }
         if (now % 20 == 0) {
             NEXT_INVITE.values().removeIf(until -> until <= now);
             RETRY_AFTER.values().removeIf(until -> until <= now);
@@ -219,7 +299,7 @@ public final class Duels {
         ROOMS.values().removeIf(room -> {
             if (!room.tick()) return false;
             // Keep the final standings visible. A new match gets a different room UUID.
-            room.members.keySet().forEach(SEATED::remove);
+            room.roster.ids().forEach(SEATED::remove);
             return true;
         });
     }
@@ -231,7 +311,8 @@ public final class Duels {
                             open(context.getSource().getPlayerOrThrow(), null);
                             return 1;
                         }))
-                        .then(CommandManager.literal("start").executes(context -> start(context.getSource().getPlayerOrThrow())))
+                        .then(CommandManager.literal("start").executes(context -> start(context.getSource().getPlayerOrThrow(), null)))
+                        .then(CommandManager.literal("cancel").executes(context -> cancel(context.getSource().getPlayerOrThrow())))
                         .then(CommandManager.literal("leave").executes(context -> leave(context.getSource().getPlayerOrThrow(), true)))
                         .then(CommandManager.literal("accept").then(CommandManager.argument("room", UuidArgumentType.uuid())
                                 .executes(context -> answer(context.getSource().getPlayerOrThrow(),

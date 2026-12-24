@@ -13,6 +13,8 @@ import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
+import net.jackcooper.shape_shifters_combat.game.RoomSettings;
+import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
 import net.minecraft.util.Identifier;
 
 public final class CombatDataCheck {
@@ -282,8 +284,168 @@ public final class CombatDataCheck {
         check(timeout.done() && timeout.winner() == 1, "summon-only timeout uses remaining health");
     }
 
+    private static void lobbyReady() {
+        RoomRoster seats = new RoomRoster(Wire.Mode.PRIVATE);
+        UUID host = new UUID(0, 1), guest = new UUID(0, 2), other = new UUID(0, 3);
+        seats.join(host, "Host");
+        seats.join(guest, "Guest");
+        check(!seats.due(10000) && !seats.counting(), "second player never auto-starts");
+        check(!seats.confirm(host, seats.revision(), 0), "host must wait");
+        check(!seats.readyGuest(host, seats.revision()) && !seats.readyGuest(other, seats.revision()), "only seated guests vote");
+        check(seats.readyGuest(guest, seats.revision()) && !seats.readyGuest(guest, seats.revision()), "duplicate ready is idempotent");
+        int old = seats.revision();
+        check(!seats.confirm(guest, old, 1) && !seats.counting(), "guest cannot start");
+        check(seats.confirm(host, old, 100), "host can start after guests");
+        for (int i = 0; i < 100; i++) {
+            check(!seats.due(100 + i) && seats.seconds(100 + i) == 5 - i / 20, "five full seconds");
+            check(seats.refreshDue(100 + i) == (i > 0 && i % 20 == 0), "countdown broadcasts");
+        }
+        check(!seats.confirm(host, seats.revision(), 199), "repeated start cannot extend countdown");
+        check(seats.cancel(guest) && !seats.due(200) && seats.size() == 2, "last-tick cancel retains seats");
+        check(!seats.confirm(host, seats.revision(), 210), "guest must re-ready");
+        check(seats.readyGuest(guest, seats.revision()) && !seats.counting(), "guest re-ready needs a fresh confirmation");
+        check(!seats.confirm(host, old, 220), "stale confirmation rejected");
+        check(seats.confirm(host, seats.revision(), 230) && seats.cancel(host), "host can cancel");
+        check(seats.confirm(host, seats.revision(), 250), "guest vote retained");
+        seats.join(other, "Other");
+        check(!seats.due(350) && !seats.confirm(host, seats.revision(), 350), "joining cancels countdown");
+        check(seats.readyGuest(other, seats.revision()) && seats.confirm(host, seats.revision(), 360), "all three ready");
+        seats.leave(host);
+        check(seats.host().equals(guest) && !seats.counting(), "host transfer cancels countdown");
+        check(seats.confirm(guest, seats.revision(), 400), "new host confirms remaining votes");
+        seats.leave(other);
+        check(!seats.counting() && seats.confirm(guest, seats.revision(), 500), "leave cancels, solo confirms");
+        check(!seats.due(599) && seats.due(600), "solo countdown");
+
+        RoomRoster full = new RoomRoster(Wire.Mode.PRIVATE);
+        for (int i = 1; i <= 8; i++) full.join(new UUID(0, i), "Player" + i);
+        check(!full.counting() && !full.due(10000), "full lobby never auto-starts");
+        int concurrent = full.revision();
+        for (int i = 2; i <= 8; i++) check(full.readyGuest(new UUID(0, i), concurrent), "guest ready");
+        check(!full.counting() && full.confirm(host, full.revision(), 10000), "host is the final vote");
+        check(full.due(10100), "all eight ready");
+        check(full.cancel(guest), "guest can unready");
+        var lobby = full.view(other, null, 10100, null, new MatchQueue());
+        check(lobby.me() == 2 && !lobby.ready(0) && !lobby.ready(1) && lobby.ready(2)
+                && !lobby.guestsReady() && lobby.seconds() == -1, "cancel clears only two ready flags");
+    }
+
+    private static void openingPairs() {
+        List<String> names = new ArrayList<>();
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            names.add("P" + i);
+            ids.add(new UUID(0, i));
+        }
+        Random random = new Random(71313);
+        int[] opponents = new int[8];
+        int solo = 0, duo = 0;
+        for (int n = 0; n < 128; n++) {
+            Match game = new Match(names, ids, Catalog.bundled(), random);
+            for (int i = 0; i < 8; i++) {
+                var view = game.view(ids.get(i));
+                int rival = view.opponent();
+                check(view.me() == i && !view.echo() && rival != i
+                        && game.view(ids.get(rival)).opponent() == i, "reciprocal opening pairs, stable seats");
+                opponents[i] |= 1 << rival;
+            }
+            Match one = new Match(names.subList(0, 1), ids.subList(0, 1), Catalog.bundled(), random);
+            Match two = new Match(names.subList(0, 2), ids.subList(0, 2), Catalog.bundled(), random);
+            solo |= 1 << one.view(ids.get(0)).opponent();
+            duo |= 1 << two.view(ids.get(0)).opponent();
+        }
+        for (int mask : opponents) check(Integer.bitCount(mask) == 7, "all opening opponents reachable");
+        check(solo == 254 && duo == 254, "NPC seats participate equally in opening pairing");
+    }
+
+    private static void matchmaking() {
+        Random rng = new Random(223);
+        MatchQueue queue = new MatchQueue();
+        UUID host = new UUID(1, 1), guest = new UUID(1, 2);
+        queue.join(host, 0);
+        queue.join(host, 300);
+        check(queue.size() == 1 && queue.seconds(host, 300) == 15, "no duplicate queue entry");
+        check(queue.poll(700, rng).isEmpty() && queue.seconds(host, 700) == 0, "lone player waits");
+        queue.join(guest, 702);
+        check(queue.poll(702, rng).size() == 2, "second arrival after timeout");
+        queue.join(host, 710);
+        queue.join(guest, 720);
+        check(queue.poll(1309, rng).isEmpty() && queue.poll(1310, rng).size() == 2, "thirty seconds");
+        queue.join(host, 1500);
+        queue.remove(host);
+        for (int i = 0; i < 9; i++) queue.join(new UUID(2,i), 1600);
+        var group = queue.poll(1600, rng);
+        check(group.size() == 8 && group.stream().distinct().count() == 8 && !group.contains(host)
+                && queue.size() == 1 && queue.poll(2400, rng).isEmpty(), "full queue starts, remainder waits");
+
+        RoomRoster master = new RoomRoster(Wire.Mode.MASTER);
+        master.join(host, "A");
+        master.join(guest, "B");
+        int prior = master.revision();
+        master.readyGuest(guest, prior);
+        check(!master.configure(guest, 0, 1) && master.configure(host, 0, 1), "only host changes speed");
+        check(!master.readyGuest(guest, prior), "reject vote sent before settings changed");
+        check(!master.confirm(host, master.revision(), 0), "changing rules resets readiness");
+        check(master.settings().stepTicks() == 5 && master.capacity() == 7, "reserved seat");
+        check(master.readyGuest(guest, master.revision()) && master.confirm(host, master.revision(), 10)
+                && !master.configure(host, 0, 1), "rules frozen during countdown");
+        for (int i = 3; i <= 7; i++) master.join(new UUID(1,i), "G" + i);
+        check(master.size() == master.capacity() && !master.counting(), "seven guests fill master lobby");
+        try {
+            master.join(new UUID(1,8), "Overflow");
+            throw new AssertionError("eighth human took the master's seat");
+        } catch (IllegalStateException expected) {
+            check(master.size() == 7, "master seat preserved");
+        }
+        var settings = new RoomSettings(5, 20, 10);
+        Catalog book = Catalog.bundled();
+        var solo = new Match(List.of("A"), List.of(host), book, rng, settings, true);
+        var view = solo.view(host);
+        check(view.seats().get(7).name().equals(ShapeShiftersCombat.MASTER_KEY), "master occupies reserved seat");
+        check(view.seats().stream().filter(s -> s.name().equals(ShapeShiftersCombat.MASTER_KEY)).count() == 1
+                && view.battleSeconds() == 20 && view.seconds() == 10 && view.stepTicks() == 5, "master match settings");
+        var publicGame = new Match(List.of("A","B"), List.of(host,guest), book);
+        check(publicGame.view(host).seats().stream().noneMatch(s -> s.name().equals(ShapeShiftersCombat.MASTER_KEY))
+                && publicGame.view(host).seconds() == 45, "public matches only use ordinary bots and default rules");
+    }
+
+    private static void spectators() {
+        Catalog.Builder builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"),
+                "{\"life\":1,\"first_plan_seconds\":1,\"plan_seconds\":1,\"battle_seconds\":1,\"result_ticks\":1}");
+        UUID person = new UUID(4, 1);
+        Match game = new Match(List.of("A"), List.of(person), builder.build(), new Random(45));
+        var watch = new Wire.Command(person, "watch", -1, 0, "");
+        check(!game.command(person, watch), "active player cannot spectate");
+        for (int i = 0; i < 41; i++) game.tick();
+        check(!game.finished() && game.view(person).seats().get(0).rank() > 1, "last human may watch bots");
+        check(game.command(person, watch), "start spectating");
+        var view = game.view(person);
+        check(view.me() == 0 && view.watching() > 0 && view.offers().isEmpty() && view.coins() == 0,
+                "private economy hidden");
+        for (var offer : view.shop()) check(offer == null, "private shop hidden");
+        for (int i = Board.HOME; i < view.slots().length; i++) check(view.slots()[i] == null, "private bench hidden");
+        check(!game.command(person, new Wire.Command(person,"buy",0,0,FOX)), "spectator cannot trade");
+        for (int i = 0; i < 8; i++) {
+            boolean living = view.seats().get(i).rank() == 0;
+            check(game.command(person, new Wire.Command(person,"watch",i,0,"")) == living, "living seats only");
+            if (living) check(game.view(person).watching() == i, "select by seat ID");
+        }
+        for (int i = 0; i < 500 && !game.finished(); i++) {
+            game.tick();
+            view = game.view(person);
+            if (view.spectating()) check(view.seats().get(view.watching()).rank() == 0, "auto-switch after elimination");
+        }
+        check(game.finished() && !view.spectating() && view.seats().stream().filter(s -> s.rank() == 1).count() == 1,
+                "spectators reach a single champion");
+    }
+
     public static void main(String[] args) throws IOException {
         defaults();
+        lobbyReady();
+        openingPairs();
+        matchmaking();
+        spectators();
         deer();
         crowdedFront();
         summonsKeepFighting();
@@ -295,6 +457,7 @@ public final class CombatDataCheck {
         editions(path, pack);
         builder.apply(new Identifier(MOD + "shape_shifters_combat/forms/spider.json"), "{\"health\":1}");
         rewards(builder.build());
+        System.out.println("Matchmaking, room readiness, random pairs, master seat, settings and spectating passed.");
         System.out.println("Combat definitions, sample pack, battle, upgrade, validation, reload and wire checks passed.");
     }
 }

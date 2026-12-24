@@ -73,6 +73,10 @@ final class Friends extends PersistentState {
         return contacts.getOrDefault(player, Set.of());
     }
 
+    boolean linked(UUID a, UUID b) {
+        return list(a).contains(b) && list(b).contains(a);
+    }
+
     String relation(UUID viewer, UUID other) {
         if (list(viewer).contains(other)) return "friend";
         long now = Util.getMeasuringTimeMs();

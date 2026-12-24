@@ -29,6 +29,7 @@ final class BattleAudio {
     private final Set<Identifier> accents = new HashSet<>();
     private final Random random = Random.create();
     private long start;
+    private int stepMillis;
     private float gain;
 
     static void countdown(int seconds) {
@@ -39,7 +40,8 @@ final class BattleAudio {
         MinecraftClient.getInstance().getSoundManager().play(tone);
     }
 
-    void onStep(List<Unit> units, long now) {
+    void onStep(List<Unit> units, long now, int stepTicks) {
+        stepMillis = stepTicks * 50;
         accents.clear();
         start = now;
         int voices = 0, attacks = 0;
@@ -153,7 +155,7 @@ final class BattleAudio {
     private void cue(SoundEvent event, SoundCategory category, int cell, float pitch, float volume, float offset) {
         var sound = new PositionedSoundInstance(event.getId(), category, volume, pitch, random, false, 0,
                 SoundInstance.AttenuationType.NONE, Board.x(cell) * .16, 0, -1, true);
-        pending.add(new Cue(start + Math.round(Board.STEP_SECONDS * 1000 * offset), sound));
+        pending.add(new Cue(start + Math.round(stepMillis * offset), sound));
     }
 
     void tick() {

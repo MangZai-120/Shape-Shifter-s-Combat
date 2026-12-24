@@ -2,6 +2,7 @@ package net.jackcooper.shape_shifters_combat.server;
 
 import net.jackcooper.shape_shifters_combat.Wire;
 import net.jackcooper.shape_shifters_combat.Wire.GuestStatus;
+import net.jackcooper.shape_shifters_combat.Wire.Mode;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.master.MasterEntity;
 import net.minecraft.server.MinecraftServer;
@@ -11,7 +12,6 @@ import net.minecraft.text.Text;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -23,25 +23,24 @@ final class Room {
     private static final int PER_PAGE = 5;
     private static final Query EVERYONE = new Query(0, 0, "");
 
-    static final int CAPACITY = 8;
     final UUID id = UUID.randomUUID();
     final UUID masterId;
-    final Map<UUID, String> members = new LinkedHashMap<>();
+    final RoomRoster roster;
     final Map<UUID, Long> invitations = new HashMap<>();
     private final MinecraftServer server;
     private final Map<UUID, Notice> notices = new HashMap<>();
     private final Map<UUID, Query> queries = new HashMap<>();
-    private long startsAt = -1;
     private Match match;
     private final Map<UUID, Catalog> delivered = new HashMap<>();
 
-    Room(MinecraftServer server, MasterEntity master) {
+    Room(MinecraftServer server, Mode mode, MasterEntity master) {
         this.server = server;
+        roster = new RoomRoster(mode);
         this.masterId = master == null ? null : master.getUuid();
     }
 
     UUID host() {
-        return members.keySet().iterator().next();
+        return roster.host();
     }
 
     boolean waiting() {
@@ -49,38 +48,70 @@ final class Room {
     }
 
     void join(ServerPlayerEntity player) {
-        members.put(player.getUuid(), player.getGameProfile().getName());
-        if (members.size() == 2) startsAt = now() + 30 * 20;
-        if (members.size() == CAPACITY) start();
-        else broadcast(player.getUuid());
+        roster.join(player.getUuid(), player.getGameProfile().getName());
+        if (roster.mode != Mode.PUBLIC) broadcast(player.getUuid());
     }
 
     void leave(UUID player) {
+        if (roster.mode == Mode.HALL) Duels.QUEUE.remove(player);
         boolean transfer = host().equals(player);
-        members.remove(player);
+        roster.leave(player);
         notices.remove(player);
         delivered.remove(player);
         queries.remove(player);
-        if (members.isEmpty()) return;
+        if (roster.size() == 0) return;
         if (match != null) {
             match.takeOver(player);
-        } else {
-            if (members.size() == 1) startsAt = -1;
-            if (transfer) {
-                invitations.clear();
-                notice(host(), Text.translatable("shape_shifters_combat.lobby.host"));
-            }
+        } else if (transfer) {
+            invitations.clear();
+            notice(host(), Text.translatable("shape_shifters_combat.lobby.host"));
         }
         broadcast(null);
     }
 
-    void start() {
+    boolean confirm(ServerPlayerEntity player, int revision) {
+        if (!waiting() || !roster.confirm(player.getUuid(), revision, now())) return false;
+        notices.clear();
+        broadcast(null);
+        return true;
+    }
+
+    void ready(UUID player, int revision) {
+        if (!waiting() || !roster.readyGuest(player, revision)) return;
+        notices.remove(player);
+        broadcast(null);
+    }
+
+    boolean cancel(UUID player) {
+        if (!waiting() || !roster.cancel(player)) return false;
+        notices.remove(player);
+        broadcast(null);
+        return true;
+    }
+
+    void configure(UUID id, int option, int direction) {
+        if (waiting() && roster.configure(id, option, direction)) {
+            for (UUID member : roster.ids()) notice(member, Text.translatable("shape_shifters_combat.lobby.changed"));
+            broadcast(null);
+        }
+    }
+
+    void startPublic() {
+        if (roster.mode != Mode.PUBLIC || roster.size() < 2 || !waiting()) throw new IllegalStateException("Not a matched group");
+        start();
+    }
+
+    private void start() {
         List<ServerPlayerEntity> players = onlineMembers();
-        if (!waiting() || players.size() != members.size()) return;
+        if (players.size() != roster.size()) {
+            roster.cancel(host());
+            broadcast(null);
+            return;
+        }
         invitations.clear();
         notices.clear();
         queries.clear();
-        match = new Match(players, CombatData.forServer(server));
+        match = new Match(players, CombatData.forServer(server), roster.settings(), roster.mode == Mode.MASTER);
         for (ServerPlayerEntity player : players) send(player, true);
     }
 
@@ -109,11 +140,9 @@ final class Room {
     boolean tick() {
         long now = now();
         if (waiting()) {
-            if (startsAt >= 0 && now >= startsAt) start();
-            else if (now % 20 == 0) {
-                invitations.values().removeIf(expires -> expires <= now);
-                broadcast(null);
-            }
+            if (now % 20 == 0) invitations.values().removeIf(expires -> expires <= now);
+            if (roster.due(now)) start();
+            else if (roster.refreshDue(now)) broadcast(null);
             return false;
         }
         boolean changed = match.tick();
@@ -141,11 +170,9 @@ final class Room {
             return;
         }
         long now = now();
-        int seconds = startsAt < 0 ? -1 : (int) Math.max(0, (startsAt - now + 19) / 20);
         Notice note = notices.get(viewer);
         Text message = note != null && note.expires() > now ? note.text() : Text.empty();
-        Wire.Lobby lobby = new Wire.Lobby(members.get(host()), List.copyOf(members.values()), directory(player, now),
-                seconds, masterId != null, message);
+        Wire.Lobby lobby = roster.view(viewer, directory(player, now), now, message, Duels.QUEUE);
         Wire.send(player, id, open, lobby, null, initial);
     }
 
@@ -167,7 +194,7 @@ final class Room {
             if (q.tab == 1 && !friend || q.tab == 2 && !incoming && !relation.equals("outgoing")) continue;
             String name = player.getGameProfile().getName();
             if (!name.toLowerCase(Locale.ROOT).contains(search)) continue;
-            GuestStatus status = members.containsKey(candidate) ? GuestStatus.SEATED : !Duels.available(player) ? GuestStatus.BUSY
+            GuestStatus status = roster.ids().contains(candidate) ? GuestStatus.SEATED : !Duels.available(player) ? GuestStatus.BUSY
                     : invitations.getOrDefault(candidate, 0L) > now ? GuestStatus.INVITED : GuestStatus.AVAILABLE;
             guests.add(new Wire.Guest(name, status, relation, candidate));
         }
@@ -193,8 +220,8 @@ final class Room {
     }
 
     private List<ServerPlayerEntity> onlineMembers() {
-        List<ServerPlayerEntity> players = new ArrayList<>(members.size());
-        for (UUID member : members.keySet()) {
+        List<ServerPlayerEntity> players = new ArrayList<>(roster.size());
+        for (UUID member : roster.ids()) {
             ServerPlayerEntity player = server.getPlayerManager().getPlayer(member);
             if (player != null && !player.isDisconnected()) players.add(player);
         }

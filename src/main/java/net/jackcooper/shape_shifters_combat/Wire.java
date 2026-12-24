@@ -15,6 +15,7 @@ import net.jackcooper.shape_shifters_combat.game.Card;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
+import net.jackcooper.shape_shifters_combat.game.RoomSettings;
 import net.minecraft.network.PacketByteBuf;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
@@ -57,7 +58,16 @@ public final class Wire {
     }
     public record Guest(String name, GuestStatus status, String relation, UUID uuid) {}
     public record Directory(int tab, String search, int page, int pages, int friends, int requests, List<Guest> guests) {}
-    public record Lobby(String host, List<String> members, Directory directory, int seconds, boolean master, Text notice) {}
+    public enum Mode { HALL, PRIVATE, MASTER, PUBLIC }
+    public record Lobby(String host, List<String> members, Directory directory, int seconds, Mode mode,
+                        Text notice, int me, int readyMask, int revision, int queueSize, int queueSeconds,
+                        RoomSettings settings) {
+        public boolean hall() { return mode == Mode.HALL; }
+        public boolean master() { return mode == Mode.MASTER; }
+        public boolean queued() { return queueSeconds >= 0; }
+        public boolean ready(int index) { return (readyMask & (1 << index)) != 0; }
+        public boolean guestsReady() { return Integer.bitCount(readyMask >>> 1) == members.size() - 1; }
+    }
     public record Seat(String name, boolean bot, int hp, int level, int rank, boolean ready) {}
     // Cast cells are captured at resolution time and mirrored for the other player.
     public record Unit(int id, boolean enemy, Piece piece, int cell, int hp, int max, int aim, boolean skill, int stun,
@@ -67,7 +77,11 @@ public final class Wire {
     public enum Phase { PLAN, FIGHT, RESULT, END }
     public record View(Phase phase, int round, int seconds, int me, int opponent, boolean echo, int coins,
                        int xp, boolean lock, Form[] shop, Piece[] slots, List<Seat> seats, List<Unit> units, Text notice,
-                       List<Card> offers, List<Card> cards, int freeRolls, int[] shopHints, int saleBonus, int nextBoard) {}
+                       List<Card> offers, List<Card> cards, int freeRolls, int[] shopHints, int saleBonus, int nextBoard,
+                       int watching, int stepTicks, int battleSeconds) {
+        public boolean spectating() { return watching >= 0; }
+        public int perspective() { return spectating() ? watching : me; }
+    }
     public record State(UUID room, boolean open, Lobby lobby, View game) {}
     public record Promotion(int seat, Piece piece, int slot) {}
 

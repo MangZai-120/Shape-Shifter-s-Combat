@@ -8,3 +8,6 @@ accessible method net/minecraft/client/render/Camera setPos (Lnet/minecraft/util
 # Pause and resume only the channel owned by the vanilla music tracker.
 accessible field net/minecraft/client/sound/SoundManager soundSystem Lnet/minecraft/client/sound/SoundSystem;
 accessible field net/minecraft/client/sound/SoundSystem sources Ljava/util/Map;
+
+# Reflow the original styled messages for the lobby without duplicating chat packets.
+accessible field net/minecraft/client/gui/hud/ChatHud messages Ljava/util/List;

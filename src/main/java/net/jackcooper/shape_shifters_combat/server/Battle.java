@@ -20,10 +20,12 @@ import net.jackcooper.shape_shifters_combat.game.Form.Skill;
 import net.jackcooper.shape_shifters_combat.game.MatchRules;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
+import net.jackcooper.shape_shifters_combat.game.RoomSettings;
 
 final class Battle {
     static final int TICKS = Board.STEP_TICKS;
     private final MatchRules rules;
+    private final int timeLimit;
     private final Set<Effect> leftUses = new HashSet<>(), rightUses = new HashSet<>();
     private int depth, effectBudget;
     private final List<Spawn> spawnQueue = new ArrayList<>();
@@ -37,7 +39,12 @@ final class Battle {
     private int tick;
 
     Battle(Squad[] table, int left, int right, boolean echo) {
+        this(table, left, right, echo, RoomSettings.DEFAULT);
+    }
+
+    Battle(Squad[] table, int left, int right, boolean echo, RoomSettings settings) {
         rules = table[left].catalog.rules;
+        timeLimit = settings.battleSeconds(rules) * 20 / settings.stepTicks() * TICKS;
         this.left = left;
         this.right = right;
         this.echo = echo;
@@ -147,7 +154,7 @@ final class Battle {
         }
         if (done()) return;
         effectBudget = 512;
-        // Durations expressed in seconds stay on the server clock, independent of action speed.
+        // One action step always advances ten simulation ticks. Room speed controls its real duration.
         for (int i = 0; i < TICKS; i++) {
             tick++;
             for (Fighter f : fighters) {
@@ -871,7 +878,7 @@ final class Battle {
         return count;
     }
 
-    boolean done() { return tick >= rules.battleSeconds * 20 || !hasFighters(false) || !hasFighters(true); }
+    boolean done() { return tick >= timeLimit || !hasFighters(false) || !hasFighters(true); }
 
     int winner() {
         // Preserve the normal timeout ranking. If no regular pieces remain on

@@ -17,14 +17,16 @@ import net.jackcooper.shape_shifters_combat.Wire.Seat;
 import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
+import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
+import net.jackcooper.shape_shifters_combat.game.RoomSettings;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 
 final class Match {
-    private static final String[] NAMES = {ShapeShiftersCombat.MASTER_KEY, "shape_shifters_combat.bot.stardust", "shape_shifters_combat.bot.tundra",
+    private static final String[] NAMES = {"shape_shifters_combat.bot.stardust", "shape_shifters_combat.bot.tundra",
             "shape_shifters_combat.bot.tidecaller", "shape_shifters_combat.bot.redsand", "shape_shifters_combat.bot.moonrise",
-            "shape_shifters_combat.bot.cedar"};
+            "shape_shifters_combat.bot.cedar", "shape_shifters_combat.bot.willow"};
     private final Squad[] seats = new Squad[8];
     private final Map<UUID, Integer> humans = new HashMap<>();
     final List<Promotion> promotions = new ArrayList<>();
@@ -32,24 +34,42 @@ final class Match {
     private final Battle[] current = new Battle[8];
     private final Piece[][] lineups = new Piece[8][Board.HOME];
     private final int[] opponents = new int[8];
-    private final Random random = new Random();
+    private final int[] watching = new int[8];
+    private final RoomSettings settings;
+    private final Random random;
     private final Random combatRandom = new Random();
     private Phase phase = Phase.PLAN;
     private int round = 1, ticks, alive = 8;
     final Catalog catalog;
 
-    Match(List<ServerPlayerEntity> players, Catalog catalog) {
-        this(players.stream().map(p -> p.getGameProfile().getName()).toList(), players.stream().map(ServerPlayerEntity::getUuid).toList(), catalog);
+    Match(List<ServerPlayerEntity> players, Catalog catalog, RoomSettings settings, boolean master) {
+        this(players.stream().map(p -> p.getGameProfile().getName()).toList(),
+                players.stream().map(ServerPlayerEntity::getUuid).toList(), catalog, new Random(), settings, master);
     }
 
     Match(List<String> names, List<UUID> ids, Catalog catalog) {
+        this(names, ids, catalog, new Random());
+    }
+
+    Match(List<String> names, List<UUID> ids, Catalog catalog, Random random) {
+        this(names, ids, catalog, random, RoomSettings.DEFAULT, false);
+    }
+
+    Match(List<String> names, List<UUID> ids, Catalog catalog, Random random, RoomSettings settings, boolean master) {
+        if (names.isEmpty() || ids.size() != names.size() || names.size() > seats.length - (master ? 1 : 0))
+            throw new IllegalArgumentException("Invalid match roster");
+        this.random = random;
         this.catalog = catalog;
-        ticks = catalog.rules.firstPlanTicks;
+        this.settings = settings;
+        Arrays.fill(watching, -1);
+        ticks = settings.planTicks(catalog.rules, true);
         for (int i = 0; i < seats.length; i++) {
             boolean bot = i >= names.size();
             if (!bot) humans.put(ids.get(i), i);
             int seat = i;
-            seats[i] = new Squad(catalog, bot ? NAMES[i - names.size()] : names.get(i), bot, random,
+            String name = !bot ? names.get(i) : master && i == seats.length - 1
+                    ? ShapeShiftersCombat.MASTER_KEY : NAMES[i - names.size()];
+            seats[i] = new Squad(catalog, name, bot, random,
                     (piece, slot) -> promotions.add(new Promotion(seat, piece, slot)));
         }
         pair();
@@ -63,8 +83,9 @@ final class Match {
             if (catalog.rules.draftRounds.contains(round)) seats[i].draft(round);
             if (seats[i].bot) seats[i].planBot(round);
         }
+        // Shuffle the pairing order, never the seats used for ownership and standings.
+        Collections.shuffle(order, random);
         if (round > 1) {
-            Collections.shuffle(order, random);
             for (int i = 0; i + 2 < order.size(); i += 2) {
                 if (opponents[order.get(i)] == order.get(i + 1)) Collections.swap(order, i + 1, i + 2);
             }
@@ -99,24 +120,24 @@ final class Match {
                     int other = opponents[i];
                     if (other < 0 || current[i] != null) continue;
                     boolean echo = opponents[other] != i;
-                    Battle battle = new Battle(seats, i, other, echo);
+                    Battle battle = new Battle(seats, i, other, echo, settings);
                     battles.add(battle);
                     current[i] = battle;
                     if (!echo) current[other] = battle;
                 }
                 phase = Phase.FIGHT;
-                ticks = catalog.rules.battleSeconds * 20;
+                ticks = settings.battleSeconds(catalog.rules) * 20;
                 for (Squad seat : seats) seat.notice = Text.empty();
                 if (battles.stream().allMatch(Battle::done)) resolve();
             }
             case FIGHT -> {
-                if (ticks % Battle.TICKS != 0) return false;
+                if (ticks % settings.stepTicks() != 0) return false;
                 for (Battle fight : battles) fight.step(combatRandom);
-                if (battles.stream().allMatch(Battle::done)) resolve();
+                if (ticks <= 0 || battles.stream().allMatch(Battle::done)) resolve();
             }
             case RESULT -> {
                 if (ticks > 0) return ticks % 20 == 0;
-                if (alive <= 1 || Arrays.stream(seats).noneMatch(s -> !s.bot && s.rank == 0)) {
+                if (alive <= 1) {
                     phase = Phase.END;
                     break;
                 }
@@ -128,7 +149,7 @@ final class Match {
                 }
                 pair();
                 phase = Phase.PLAN;
-                ticks = catalog.rules.planTicks;
+                ticks = settings.planTicks(catalog.rules, false);
             }
             default -> { return false; }
         }
@@ -163,13 +184,28 @@ final class Match {
                 s.life = Math.max(1, s.life);
             }
         }
+        for (int i = 0; i < watching.length; i++) {
+            if (watching[i] >= 0 && seats[watching[i]].rank > 0) watching[i] = firstSurvivor();
+        }
         phase = Phase.RESULT;
         ticks = catalog.rules.resultTicks;
     }
 
+    private int firstSurvivor() {
+        for (int i = 0; i < seats.length; i++) if (seats[i].rank == 0) return i;
+        return -1;
+    }
+
     boolean command(UUID player, Command cmd) {
         Integer index = humans.get(player);
-        if (index == null || seats[index].rank != 0) return false;
+        if (index == null) return false;
+        if (cmd.action().equals("watch")) {
+            int target = cmd.a() == -1 ? firstSurvivor() : cmd.a();
+            if (seats[index].rank < 2 || target < 0 || target >= seats.length || seats[target].rank != 0) return false;
+            watching[index] = target;
+            return true;
+        }
+        if (seats[index].rank != 0) return false;
         if (phase == Phase.FIGHT) return seats[index].trade(cmd);
         if (phase != Phase.PLAN) return false;
         seats[index].act(cmd, round);
@@ -190,24 +226,32 @@ final class Match {
 
     View view(UUID player) {
         int me = humans.get(player);
-        Squad s = seats[me];
+        boolean observing = watching[me] >= 0;
+        int focus = observing ? watching[me] : me;
+        Squad s = seats[focus];
         List<Seat> standings = new ArrayList<>();
         for (Squad other : seats) {
             standings.add(new Seat(other.name, other.bot, Math.max(0, other.life), other.level, other.rank, other.ready));
         }
-        Battle fight = current[me];
-        int other = opponents[me];
-        boolean echo = other >= 0 && opponents[other] != me;
+        Battle fight = current[focus];
+        int other = opponents[focus];
+        boolean echo = other >= 0 && opponents[other] != focus;
         Piece[] slots = s.slots;
         if (phase == Phase.FIGHT && fight != null) {
             // Keep the live bench visible, but count bonds on the lineup that entered battle.
             slots = slots.clone();
-            System.arraycopy(lineups[me], 0, slots, 0, Board.HOME);
+            System.arraycopy(lineups[focus], 0, slots, 0, Board.HOME);
         }
-        return new View(phase, round, (ticks + 19) / 20, me, other, echo, s.coins, s.xp,
-                s.lock, s.shop, slots, standings,
-                phase == Phase.PLAN ? Battle.preview(s) : fight == null ? List.of() : fight.view(me),
-                s.notice, s.offers, List.copyOf(s.cards), s.freeRolls, s.shopHints(), s.saleBonus(),
-                phase == Phase.FIGHT ? s.occupiedCells() : 0);
+        if (observing) {
+            if (slots == s.slots) slots = slots.clone();
+            Arrays.fill(slots, Board.HOME, slots.length, null);
+        }
+        return new View(phase, round, (ticks + 19) / 20, me, other, echo, observing ? 0 : s.coins, observing ? 0 : s.xp,
+                !observing && s.lock, observing ? new Form[Board.SHOP_SIZE] : s.shop, slots, standings,
+                phase == Phase.PLAN ? Battle.preview(s) : fight == null ? List.of() : fight.view(focus),
+                seats[me].notice, observing ? List.of() : s.offers, List.copyOf(s.cards), observing ? 0 : s.freeRolls,
+                observing ? new int[Board.SHOP_SIZE] : s.shopHints(), observing ? 0 : s.saleBonus(),
+                !observing && phase == Phase.FIGHT ? s.occupiedCells() : 0, watching[me],
+                settings.stepTicks(), settings.battleSeconds(catalog.rules));
     }
 }

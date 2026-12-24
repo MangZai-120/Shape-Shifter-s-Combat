@@ -26,6 +26,7 @@ import net.jackcooper.shape_shifters_combat.game.Card;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
+import net.jackcooper.shape_shifters_combat.game.RoomSettings;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -69,6 +70,9 @@ final class TableScreen extends Screen {
     private int bondPage;
     private View game;
     private Lobby lobby;
+    private LobbyChat chat;
+    private boolean roomOptions;
+    private List<Integer> seatOrder = List.of();
     private TextFieldWidget search;
     private int directoryTab;
     private String sentSearch;
@@ -100,7 +104,18 @@ final class TableScreen extends Screen {
         }
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
+        boolean changedView = next != null && (game == null || game.watching() != next.watching());
         if (next != null) {
+            chat = null;
+            search = null;
+            roomOptions = false;
+            removeFriend = null;
+            if (changedView) {
+                audio.clear();
+                panels.invalidate();
+                step = 0;
+                shop = false;
+            }
             if (game == null) WorldFormVoices.stopPlaying();
             for (int i = 0; i < offers.length; i++) {
                 Form form = next.shop()[i];
@@ -112,7 +127,7 @@ final class TableScreen extends Screen {
                     || next.xp() != game.xp() || !Arrays.equals(next.slots(), game.slots())
                     || shopCached && (!Arrays.equals(next.shop(), game.shop())
                     || !Arrays.equals(next.shopHints(), game.shopHints()))) panels.invalidate();
-            if (game == null || game.phase() != next.phase() || game.round() != next.round()) {
+            if (changedView || game.phase() != next.phase() || game.round() != next.round()) {
                 grab = null;
                 shop = shop && next.phase() == Phase.FIGHT && next.seats().get(next.me()).rank() == 0;
                 help = exiting = false;
@@ -126,17 +141,20 @@ final class TableScreen extends Screen {
                 drafting = false;
                 if (next.phase() == Phase.PLAN && next.round() == 1 && next.units().isEmpty()) shop = true;
             }
-            if (game != null && game.phase() == Phase.FIGHT && !game.units().equals(next.units())) {
+            if (!changedView && game.phase() == Phase.FIGHT && !game.units().equals(next.units())) {
                 previous = game.units();
                 step = now;
-                if (client != null) audio.onStep(next.units(), step);
+                if (client != null) audio.onStep(next.units(), step, next.stepTicks());
             }
         }
-        if (next != null && (game == null || game.phase() != next.phase() || !game.units().equals(next.units()))) {
-            court.update(next, previous, animationTime(now));
-        }
+        boolean refreshCourt = next != null && (changedView || game.phase() != next.phase() || !game.units().equals(next.units()));
         game = next;
+        if (refreshCourt) court.update(next, previous, animationTime(now));
         lobby = state.lobby();
+        if (lobby != null && lobby.seconds() >= 0) {
+            roomOptions = help = false;
+            removeFriend = null;
+        }
         if (grab != null && (!canDrag(grab.slot()) || !grab.piece().equals(game.slots()[grab.slot()]))) grab = null;
     }
 
@@ -186,7 +204,10 @@ final class TableScreen extends Screen {
         grab = null;
     }
 
-    void reloadPanels() { panels.invalidate(); }
+    void reloadPanels() {
+        panels.invalidate();
+        if (chat != null) chat.invalidate();
+    }
 
     private int draggedSlot() { return grab != null && moved ? grab.slot() : -1; }
 
@@ -194,11 +215,11 @@ final class TableScreen extends Screen {
     // while leaving the shop, lobby and planning animations at normal speed.
     private float animationTime(long now) {
         if (fightStarted == 0) return (now - origin) * .001f;
-        return (fightStarted - origin) * .001f + (now - fightStarted) * .001f * (.30f / Board.STEP_SECONDS);
+        return (fightStarted - origin) * .001f + (now - fightStarted) * .001f * (6f / game.stepTicks());
     }
 
     private float progress(long now) {
-        return Math.min(1, (now - step) / (1000f * Board.STEP_SECONDS));
+        return Math.min(1, (now - step) / (50f * game.stepTicks()));
     }
 
     void renderUnits(MatrixStack m, VertexConsumerProvider.Immediate buffers) {
@@ -352,47 +373,154 @@ final class TableScreen extends Screen {
     }
 
     private void drawLobby(DrawContext c) {
-        boolean host = lobby.host().equals(client.player.getGameProfile().getName());
+        boolean host = lobby.me() == 0;
         int count = lobby.members().size();
         c.fill(0, 0, W, H, 0x68000000);
         panel(c, 124, 42, 832, 524);
         Vanilla.sign(c, 140, 58, 800, 76);
         Vanilla.item(c, ShapeShiftersCombat.BOARD, 164, 66, 56);
         fit(c, I18n.translate("shape_shifters_combat.title"), 239, 81, 259, 3.1f, 0xffea98);
-        fit(c, I18n.translate(lobby.master() ? "shape_shifters_combat.lobby.master" : "shape_shifters_combat.lobby.friendly"),
+        fit(c, I18n.translate(lobby.hall() ? "shape_shifters_combat.hall.title" : lobby.master() ? "shape_shifters_combat.lobby.master" : "shape_shifters_combat.lobby.friendly"),
                 515, 86, 148, 2, 0xffffff);
         button(c, 678, 77, 123, 38, Items.BOOK, I18n.translate("shape_shifters_combat.lobby.guide"), SURFACE, () -> help = true);
-        button(c, 809, 77, 114, 38, I18n.translate("shape_shifters_combat.lobby.leave"), RED, () -> send("leave"));
+        boolean hall = lobby.hall();
+        button(c, 809, 77, 114, 38, tr(hall ? "hall.close" : "hall.back"), RED, () -> send(hall ? "leave" : "hall"));
+        if (hall) {
+            drawHall(c);
+            if (removeFriend != null) confirmRemoval(c, removeFriend);
+            return;
+        }
 
         Vanilla.item(c, Items.GOLDEN_HELMET, 156, 143, 31);
         left(c, I18n.translate("shape_shifters_combat.lobby.seats"), 194, 151, 2.1f, INK);
-        left(c, count + " / 8", 413, 152, 1.95f, INK);
+        button(c, 304, 143, 89, 32, tr("room.options"), SURFACE, lobby.seconds() < 0 ? () -> roomOptions = true : null);
+        left(c, count + (lobby.master() ? " / 7" : " / 8"), 413, 152, 1.95f, INK);
         Vanilla.slot(c, 151, 182, 342, 269, 0x373737);
         for (int i = 0; i < 8; i++) {
             int y = 186 + i * 33;
             boolean human = i < count;
+            boolean master = lobby.master() && i == 7;
             String name = human ? lobby.members().get(i)
-                    : I18n.translate(i == count ? ShapeShiftersCombat.MASTER_KEY : "shape_shifters_combat.lobby.bot");
-            c.fill(155, y, 489, y + 31, human ? 0xff4e6544 : i % 2 == 0 ? 0xff595959 : 0xff505050);
+                    : I18n.translate(master ? ShapeShiftersCombat.MASTER_KEY : "shape_shifters_combat.lobby.bot");
+            boolean ready = human && lobby.ready(i);
+            int background = ready ? 0xff405f3c : human ? 0xff50493f : i % 2 == 0 ? 0xff595959 : 0xff505050;
+            c.fill(155, y, 489, y + 31, background);
             if (human) Vanilla.avatar(c, name, 167, y + 3, 25);
-            else Vanilla.item(c, i == count ? Items.GOLDEN_SHOVEL : Items.ARMOR_STAND, 164, y + 1, 28);
-            fit(c, name, 207, y + 8, 198, 1.72f, human ? 0xffffff : 0xe1e1e1);
-            String role = i == 0 ? "shape_shifters_combat.lobby.host_label"
-                    : human ? "shape_shifters_combat.lobby.ready" : "shape_shifters_combat.lobby.npc";
-            left(c, I18n.translate(role), 424, y + 9, 1.55f,
-                    i == 0 ? 0xffe85b : human ? 0xaaff84 : 0xbbbbbb);
+            else Vanilla.item(c, master ? Items.GOLDEN_SHOVEL : Items.ARMOR_STAND, 164, y + 1, 28);
+            fit(c, name, 207, y + 8, 173, 1.72f, i == 0 ? 0xffe85b : human ? 0xffffff : 0xe1e1e1);
+            String role = i == 0 ? (ready ? "host_ready" : "host_label")
+                    : !human ? "npc" : ready ? "ready" : "not_ready";
+            centerFit(c, I18n.translate("shape_shifters_combat.lobby." + role), 435, y + 9, 96, 1.55f,
+                    ready ? 0xaaff84 : i == 0 ? 0xffe85b : human ? 0xffcf86 : 0xbbbbbb);
         }
 
         drawDirectory(c, lobby.directory(), host);
         Vanilla.groove(c, 151, 466, 776);
-        String note = host ? I18n.translate("shape_shifters_combat.lobby.hint") : I18n.translate("shape_shifters_combat.lobby.guest_hint", lobby.host());
-        String notice = lobby.notice().getString();
-        fit(c, notice.isEmpty() ? note : notice, 158, 490, 477, 1.7f, INK);
-        left(c, I18n.translate("shape_shifters_combat.lobby.fill", 8 - count), 158, 521, 1.57f, MUTED);
-        String start = I18n.translate(host ? "shape_shifters_combat.lobby.start" : "shape_shifters_combat.lobby.wait");
-        if (lobby.seconds() >= 0) start = I18n.translate("shape_shifters_combat.countdown", start, lobby.seconds());
-        button(c, 674, 485, 252, 55, Items.DIAMOND_SWORD, start, GOLD, host ? () -> send("start") : null);
+        drawLobbyReady(c, lobby);
+        if (roomOptions) drawRoomOptions(c, host);
         if (removeFriend != null) confirmRemoval(c, removeFriend);
+    }
+
+    private static String tr(String key, Object... args) {
+        return I18n.translate("shape_shifters_combat." + key, args);
+    }
+
+    private void drawHall(DrawContext c) {
+        if (chat == null) chat = new LobbyChat();
+        boolean queued = lobby.queued();
+        Vanilla.item(c, queued ? Items.CLOCK : Items.COMPASS, 153, 143, 31);
+        fit(c, queued ? tr("queue.count", lobby.queueSize()) : tr("hall.select"), 193, 152, 295, 2, INK);
+        button(c, 151, 183, 166, 52, queued ? Items.REDSTONE : Items.IRON_SWORD,
+                tr(queued ? "lobby.cancel_match" : "hall.match"), queued ? RED : GOLD,
+                queued ? () -> send("unqueue") : () -> send("queue"));
+        button(c, 327, 183, 166, 52, Items.OAK_DOOR, tr("hall.private"), MINT, queued ? null : () -> send("room"));
+        String status = !queued ? tr("hall.rule") : lobby.queueSeconds() == 0 ? tr("queue.need")
+                : tr("queue.time", lobby.queueSeconds());
+        centerFit(c, status, 322, 247, 338, 1.58f, queued ? MINT : INK);
+        Vanilla.groove(c, 151, 272, 342);
+        fit(c, tr("hall.chat"), 153, 281, 226, 1.75f, INK);
+        fit(c, tr("hall.enter"), 385, 284, 104, 1.34f, MUTED);
+        drawDirectory(c, lobby.directory(), false);
+        Vanilla.groove(c, 518, 466, 409);
+        String note = lobby.notice().getString();
+        fit(c, note.isEmpty() ? tr("hall.friends") : note, 520, 486, 407, 1.7f, INK);
+        fit(c, tr("hall.invite_tip"), 520, 518, 407, 1.55f, MUTED);
+        chat.draw(c, mouseX, mouseY);
+    }
+
+    private String speed(RoomSettings settings) {
+        return switch (settings.stepTicks()) {
+            case 5 -> "2×";
+            case 20 -> "0.5×";
+            default -> "1×";
+        };
+    }
+
+    private String buyTime(RoomSettings settings) {
+        int first = settings.planTicks(catalog.rules, true) / 20;
+        int later = settings.planTicks(catalog.rules, false) / 20;
+        return tr("room.time", first == later ? Integer.toString(first) : first + " / " + later);
+    }
+
+    private void drawRoomOptions(DrawContext c, boolean host) {
+        controls.clear();
+        c.getMatrices().push();
+        c.getMatrices().translate(0, 0, 180);
+        c.fill(0, 0, W, H, 0x94000000);
+        panel(c, 288, 124, 504, 360);
+        Vanilla.item(c, Items.COMPARATOR, 314, 149, 32);
+        left(c, tr("room.options"), 362, 156, 2.25f, INK);
+        fit(c, tr(host ? "room.reset" : "room.readonly"), 316, 191, 448, 1.53f, MUTED);
+        RoomSettings settings = lobby.settings();
+        String[] values = {speed(settings), tr("room.time", settings.battleSeconds(catalog.rules)), buyTime(settings)};
+        String[] labels = {"room.speed","room.duration","room.plan"};
+        Item[] icons = {Items.SUGAR, Items.CLOCK, Items.GOLD_INGOT};
+        for (int i = 0; i < labels.length; i++) {
+            int y = 221 + 54 * i;
+            int option = i;
+            Vanilla.item(c, icons[i], 314, y + 5, 30);
+            fit(c, tr(labels[i]), 354, y + 12, 169, 1.72f, INK);
+            Vanilla.slot(c, 578, y, 134, 42, 0x383838);
+            centerFit(c, values[i], 645, y + 13, 122, 1.8f, 0xffed9d);
+            button(c, 529, y, 41, 42, "<", SURFACE, host ? () -> send("setting", option, -1, "") : null);
+            button(c, 720, y, 41, 42, ">", SURFACE, host ? () -> send("setting", option, 1, "") : null);
+        }
+        centerFit(c, tr("room.timing"), 540, 386, 448, 1.5f, MUTED);
+        button(c, 449, 415, 182, 43, tr("guide.back"), MINT, () -> roomOptions = false);
+        c.getMatrices().pop();
+    }
+
+    private void drawLobbyReady(DrawContext c, Lobby room) {
+        boolean host = room.me() == 0;
+        boolean ready = room.ready(room.me());
+        boolean countdown = room.seconds() >= 0;
+        boolean waiting = host && !room.guestsReady();
+        String notice = room.notice().getString();
+        String hint;
+        if (countdown) hint = I18n.translate("shape_shifters_combat.lobby.countdown", room.seconds());
+        else if (!notice.isEmpty()) hint = notice;
+        else if (host) hint = I18n.translate(waiting ? "shape_shifters_combat.lobby.check_ready" : "shape_shifters_combat.lobby.hint");
+        else if (ready) hint = I18n.translate("shape_shifters_combat.lobby.waiting");
+        else hint = I18n.translate("shape_shifters_combat.lobby.guest_hint", room.host());
+        fit(c, hint, 158, 480, 492, countdown ? 2.1f : 1.7f, countdown ? MINT : INK);
+        int count = room.members().size();
+        fit(c, I18n.translate("shape_shifters_combat.lobby.fill", Integer.bitCount(room.readyMask()), count, 8 - count),
+                158, 504, 492, 1.48f, MUTED);
+        RoomSettings settings = room.settings();
+        fit(c, tr("room.summary", speed(settings), tr("room.time", settings.battleSeconds(catalog.rules)), buyTime(settings)),
+                158, 527, 492, 1.48f, MUTED);
+        if (ready) {
+            button(c, 674, 485, 252, 55, countdown ? Items.CLOCK : Items.REDSTONE,
+                    I18n.translate(countdown ? "shape_shifters_combat.lobby.cancel_match" : "shape_shifters_combat.hud.unready"),
+                    RED, () -> send("lobby_cancel"));
+        } else if (host) {
+            button(c, 674, 485, 252, 55, Items.DIAMOND_SWORD,
+                    I18n.translate(waiting ? "shape_shifters_combat.lobby.wait" : "shape_shifters_combat.lobby.start"),
+                    GOLD, waiting ? null : () -> send("start", room.revision(), 0, ""));
+        } else {
+            button(c, 674, 485, 252, 55, Items.EMERALD, I18n.translate("shape_shifters_combat.hud.ready"),
+                    MINT, () -> send("lobby_ready", room.revision(), 0, ""));
+        }
     }
 
     private void query(int tab, int page) {
@@ -445,7 +573,7 @@ final class TableScreen extends Screen {
             button(c, 526, 411, 90, 32, I18n.translate("shape_shifters_combat.lobby.prev"), SURFACE, data.page() == 0 ? null : () -> query(data.tab(), data.page() - 1));
             center(c, (data.page() + 1) + " / " + data.pages(), 724, 421, 1.6f, 0xffffff);
             button(c, 829, 411, 90, 32, I18n.translate("shape_shifters_combat.lobby.next"), SURFACE, data.page() + 1 >= data.pages() ? null : () -> query(data.tab(), data.page() + 1));
-        } else if (visible <= 2) {
+        } else if (visible <= 2 && !roomOptions && removeFriend == null && !help) {
             int floor = 366 + visible * 10, size = 112 - visible * 17;
             CombatModels.preview(c, lobbyPiece("frost"), 617, floor, size, 40, time);
             CombatModels.preview(c, lobbyPiece("fox"), 833, floor, size, -40, time + .53f);
@@ -458,7 +586,7 @@ final class TableScreen extends Screen {
             };
             if (visible == 0 && !data.search().isBlank()) line = I18n.translate("shape_shifters_combat.lobby.no_matches");
             centerFit(c, line, 722, 398, 377, 1.65f, 0xfff4ad);
-            center(c, host ? I18n.translate("shape_shifters_combat.lobby.bots") : I18n.translate("shape_shifters_combat.lobby.waiting"), 722, 424, 1.48f, 0xd6d6d6);
+            center(c, I18n.translate("shape_shifters_combat.lobby.bots"), 722, 424, 1.48f, 0xd6d6d6);
         }
     }
 
@@ -487,7 +615,8 @@ final class TableScreen extends Screen {
         } else {
             button(c, 732, y + 1, 88, 32, I18n.translate("shape_shifters_combat.lobby.add"), SURFACE, () -> send("addfriend", 0, 0, target));
         }
-        boolean canInvite = host && guest.status() == Wire.GuestStatus.AVAILABLE;
+        boolean canInvite = host && guest.relation().equals("friend") && guest.status() == Wire.GuestStatus.AVAILABLE
+                && lobby.members().size() < (lobby.master() ? 7 : 8);
         button(c, 825, y + 1, 95, 32, I18n.translate(canInvite ? "shape_shifters_combat.lobby.invite" : guest.status().translationKey),
                 MINT, canInvite ? () -> send("invite", 0, 0, guest.name()) : null);
     }
@@ -549,7 +678,8 @@ final class TableScreen extends Screen {
         centerFit(c, stage, 550, 20, 100, 1.78f,
                 active && game.seconds() <= 5 ? 0xff987d : 0xffeb76);
         button(c, 14, 14, 97, 38, Items.BOOK, I18n.translate("shape_shifters_combat.hud.rules"), SURFACE, () -> help = true);
-        button(c, 115, 14, 93, 38, Items.OAK_DOOR, I18n.translate("shape_shifters_combat.hud.leave"), SURFACE, () -> exiting = true);
+        if (!game.spectating())
+            button(c, 115, 14, 93, 38, Items.OAK_DOOR, tr("hud.leave"), SURFACE, () -> exiting = true);
         if (plan && !game.offers().isEmpty()) {
             button(c, 215, 14, 120, 38, Items.BOOKSHELF, I18n.translate("shape_shifters_combat.hud.perk"), GOLD, this::openDraft);
         }
@@ -569,9 +699,10 @@ final class TableScreen extends Screen {
             c.fill(442, 67, 638, 92, 0xab171311);
             centerFit(c, I18n.translate("shape_shifters_combat.hud.hidden"), 540, 73, 185, 1.65f, 0xffedb1);
         }
-        dock(c, plan, active, now);
+        if (game.spectating()) drawSpectator(c);
+        else dock(c, plan, active, now);
         court.upgrades.draw(c, now, time);
-        if (self.rank() > 0 || game.phase() == Phase.END) {
+        if (!game.spectating() && (self.rank() > 0 || game.phase() == Phase.END)) {
             controls.clear();
             tooltip = null;
             hoveredBond = null;
@@ -580,10 +711,11 @@ final class TableScreen extends Screen {
             Vanilla.item(c, self.rank() == 1 ? Items.GOLDEN_HELMET : Items.IRON_SWORD, 380, 209, 42);
             centerFit(c, self.rank() == 1 ? I18n.translate("shape_shifters_combat.hud.won") : I18n.translate("shape_shifters_combat.hud.placed", self.rank()), 540, 220, 218, 3.1f, GOLD);
             centerFit(c, I18n.translate("shape_shifters_combat.hud.result", game.round(), game.notice().getString()), 540, 279, 382, 1.8f, PAPER);
-            button(c, 443, 327, 194, 44, I18n.translate("shape_shifters_combat.hud.return"), MINT, () -> {
-                if (game.phase() != Phase.END) send("leave");
-                close();
-            });
+            boolean canWatch = self.rank() > 1 && game.phase() != Phase.END
+                    && game.seats().stream().anyMatch(seat -> seat.rank() == 0);
+            if (canWatch) button(c, 351, 327, 182, 44, Items.SPYGLASS, tr("watch.start"), GOLD,
+                    () -> send("watch", -1, 0, ""));
+            button(c, canWatch ? 545 : 443, 327, canWatch ? 183 : 194, 44, tr("hud.return"), MINT, () -> send("hall"));
         } else if (drafting && active) {
             drawDraft(c);
         } else {
@@ -605,6 +737,21 @@ final class TableScreen extends Screen {
                 CombatModels.preview(c, grab.piece().form(), previewX, previewY, selling ? 34 : 64, -25, time);
             }
         }
+    }
+
+    private void drawSpectator(DrawContext c) {
+        // Panels are cached, but controls are rebuilt each frame. Use seat IDs, never ranking positions.
+        for (int row = 0; row < seatOrder.size(); row++) {
+            int seat = seatOrder.get(row);
+            if (game.seats().get(seat).rank() != 0 || seat == game.watching()) continue;
+            int y = 116 + row * 34;
+            if (over(869, y, 182, 32)) c.drawBorder(869, y, 182, 32, 0xffffffaf);
+            controls.add(new Hit(869, y, 182, 32, () -> send("watch", seat, 0, "")));
+        }
+        Vanilla.item(c, Items.SPYGLASS, 47, 511, 53);
+        fit(c, tr("watch.now", seatName(game.seats().get(game.watching()))), 123, 512, 636, 2.3f, INK);
+        fit(c, tr("watch.hint"), 123, 551, 636, 1.73f, MUTED);
+        button(c, 819, 514, 214, 50, Items.OAK_DOOR, tr("hud.return"), MINT, () -> send("hall"));
     }
 
     private void ready() {
@@ -672,15 +819,15 @@ final class TableScreen extends Screen {
         left(c, I18n.translate("shape_shifters_combat.hud.players"), 905, 87, 1.8f, INK);
         Vanilla.heart(c, 1028, 86, 18);
         Vanilla.slot(c, 865, 112, 190, 279, 0x303030);
-        List<Integer> order = IntStream.range(0, 8).boxed().sorted(Comparator.comparingInt(i -> {
+        seatOrder = IntStream.range(0, game.seats().size()).boxed().sorted(Comparator.comparingInt(i -> {
             Seat s = game.seats().get(i);
             return s.rank() == 0 ? -s.hp() : s.rank();
         })).toList();
         int y = 116;
-        for (int i : order) {
+        for (int i : seatOrder) {
             court.upgrades.row(i, y);
             Seat s = game.seats().get(i);
-            boolean self = i == game.me(), other = i == game.opponent();
+            boolean self = i == game.perspective(), other = i == game.opponent();
             int color = self ? 0xafff83 : other ? 0xffb090 : s.hp() <= 0 ? 0xababab : 0xffffff;
             c.fill(869, y, 1051, y + 32, self ? 0xff395538 : other ? 0xff713e38 : 0xff505050);
             if (s.bot()) Vanilla.item(c, s.name().equals(ShapeShiftersCombat.MASTER_KEY) ? Items.GOLDEN_SHOVEL : Items.ARMOR_STAND, 871, y + 3, 24);
@@ -728,7 +875,7 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.hud.round", game.round()), 391, 20, 99, 1.77f, INK);
         Vanilla.slot(c, 495, 13, 110, 29, 0x353535);
         Vanilla.heart(c, 621, 17, 20);
-        left(c, game.seats().get(game.me()).hp() + " / " + catalog.rules.life, 653, 20, 1.7f, INK);
+        left(c, game.seats().get(game.perspective()).hp() + " / " + catalog.rules.life, 653, 20, 1.7f, INK);
         if (game.opponent() >= 0) {
             panel(c, 844, 10, 222, 46);
             Vanilla.item(c, Items.IRON_SWORD, 855, 19, 26);
@@ -742,10 +889,16 @@ final class TableScreen extends Screen {
         } else bonds(c);
         int deployed = 0;
         for (int i = 0; i < Board.HOME; i++) if (game.slots()[i] != null) deployed++;
-        int level = game.seats().get(game.me()).level();
+        int level = game.seats().get(game.perspective()).level();
         panel(c, 14, 406, 194, 66);
         Vanilla.item(c, Items.IRON_CHESTPLATE, 30, 415, 23);
         left(c, I18n.translate("shape_shifters_combat.hud.units", deployed, level), 64, 420, 1.69f, INK);
+        if (game.spectating()) {
+            Vanilla.item(c, Items.EXPERIENCE_BOTTLE, 30, 439, 24);
+            left(c, tr("hud.level", level), 64, 444, 1.69f, INK);
+            panel(c, 12, 481, W - 24, 122);
+            return;
+        }
         Vanilla.item(c, Items.GOLD_INGOT, 30, 439, 24);
         left(c, I18n.translate("shape_shifters_combat.hud.gold", game.coins()), 64, 444, 1.69f, GOLD);
 
@@ -1151,7 +1304,7 @@ final class TableScreen extends Screen {
             I18n.translate("shape_shifters_combat.guide.income", catalog.rules.roundGold, catalog.rules.winGold, catalog.rules.lossRerolls),
             I18n.translate("shape_shifters_combat.guide.perks", catalog.rules.draftRounds.stream().map(String::valueOf).collect(Collectors.joining(" / "))),
             I18n.translate("shape_shifters_combat.guide.level", catalog.rules.roundXp, catalog.rules.xpPerBuy, catalog.rules.xpCost, Board.MAX_LEVEL, Board.MAX_LEVEL),
-            I18n.translate("shape_shifters_combat.guide.fight", catalog.rules.battleSeconds),
+            I18n.translate("shape_shifters_combat.guide.fight", game != null ? game.battleSeconds() : lobby.settings().battleSeconds(catalog.rules)),
             I18n.translate("shape_shifters_combat.guide.mirror"),
             I18n.translate("shape_shifters_combat.guide.world")
         };
@@ -1164,7 +1317,7 @@ final class TableScreen extends Screen {
         center(c, I18n.translate("shape_shifters_combat.guide.leave"), 540, 241, 2.3f, PAPER);
         centerFit(c, I18n.translate("shape_shifters_combat.guide.warning"), 540, 284, 423, 1.6f, MUTED);
         button(c, 353, 324, 170, 39, I18n.translate("shape_shifters_combat.guide.stay"), MINT, () -> exiting = false);
-        button(c, 559, 324, 170, 39, I18n.translate("shape_shifters_combat.guide.confirm"), RED, () -> send("leave"));
+        button(c, 559, 324, 170, 39, I18n.translate("shape_shifters_combat.guide.confirm"), RED, () -> send("hall"));
     }
 
     private int placementCell(int hover) {
@@ -1221,24 +1374,31 @@ final class TableScreen extends Screen {
     }
 
     private boolean canSearch() {
-        return lobby != null && !help && removeFriend == null && search != null;
+        return lobby != null && !roomOptions && !help && removeFriend == null && search != null;
     }
 
     @Override public void tick() {
         super.tick();
         audio.tick();
+        if (chat != null) chat.tick();
         if (lobby != null && search != null) {
             search.tick();
             if (!search.getText().equals(sentSearch)) query(directoryTab, 0);
         }
     }
 
+    @Override protected void insertText(String text, boolean replace) {
+        if (chat != null && canSearch()) chat.suggest(text, replace);
+    }
+
     @Override public boolean charTyped(char chr, int modifiers) {
+        if (chat != null && chat.focused() && canSearch()) return chat.type(chr, modifiers);
         if (canSearch() && search.isFocused()) return search.charTyped(chr, modifiers);
         return super.charTyped(chr, modifiers);
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double amount) {
+        if (canSearch() && chat != null && chat.scroll(ux(mx), uy(my), amount)) return true;
         if (game != null && !help && !drafting && !exiting && !bondOrder.isEmpty() && catalog.bonds.size() > 8
                 && ux(mx) >= 14 && ux(mx) < 208 && uy(my) >= 71 && uy(my) < 397 && amount != 0) {
             bondPage = Math.floorMod(bondPage + (amount < 0 ? 1 : -1), (catalog.bonds.size() + 7) / 8);
@@ -1260,6 +1420,10 @@ final class TableScreen extends Screen {
             return true;
         }
         if (canSearch()) {
+            if (chat != null && chat.click(this, x, y, button)) {
+                search.setFocused(false);
+                return true;
+            }
             double sx = (x - SEARCH_X) / 2d, sy = (y - SEARCH_Y) / 2d;
             boolean inside = search.isMouseOver(sx, sy);
             search.setFocused(inside);
@@ -1310,11 +1474,23 @@ final class TableScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (roomOptions) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) roomOptions = false;
+            return true;
+        }
         if (lobby != null && removeFriend != null) {
             if (key == GLFW.GLFW_KEY_ESCAPE) removeFriend = null;
             return true;
         }
         if (canSearch()) {
+            if (chat != null) {
+                if (chat.focused()) return chat.key(key, scanCode, modifiers);
+                if (!search.isFocused() && (client.options.chatKey.matchesKey(key, scanCode)
+                        || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER)) {
+                    chat.focus(client.options.chatKey.matchesKey(key, scanCode));
+                    return true;
+                }
+            }
             if (key == GLFW.GLFW_KEY_F && hasControlDown()) {
                 search.setFocused(true);
                 search.setCursorToEnd();
@@ -1333,6 +1509,8 @@ final class TableScreen extends Screen {
             else if (drafting) drafting = false;
             else if (grab != null) grab = null;
             else if (shop) shop = false;
+            else if (lobby != null && lobby.hall()) send("leave");
+            else if (game != null && game.phase() == Phase.END) send("hall");
             else close();
             return true;
         }
@@ -1348,7 +1526,8 @@ final class TableScreen extends Screen {
             shop = !shop;
             return true;
         }
-        if (game != null && game.phase() == Phase.PLAN && key == GLFW.GLFW_KEY_SPACE) {
+        if (game != null && game.phase() == Phase.PLAN && game.seats().get(game.me()).rank() == 0
+                && key == GLFW.GLFW_KEY_SPACE) {
             ready();
             return true;
         }
