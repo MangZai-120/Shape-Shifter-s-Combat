@@ -2,9 +2,9 @@
 
 Minecraft 1.20.1 的独立 Fabric 附属。棋盘、商店和备战区直接绘制 SSC、SSCA 的形态模型。棋子使用对局专用数值，招募和出售不消耗背包物品，也不要求玩家解锁对应形态。
 
-本项目的原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE) 许可。SSC、SSCA 和其他第三方内容仍适用各自的许可证。
+本项目的原创内容采用 [MIT + No Capture（MITNC-1.1）](LICENSE) 许可。SSC、SSCA 和其他第三方内容仍适用各自的许可证。
 
-Original work in this repository is licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). SSC, SSCA and other third-party materials retain their own licenses.
+Original work in this repository is licensed under [MIT + No Capture (MITNC-1.1)](LICENSE). SSC, SSCA and other third-party materials retain their own licenses.
 
 ## 安装
 

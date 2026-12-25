@@ -3,7 +3,7 @@
   "id": "shape_shifters_combat",
   "version": "${version}",
   "name": "Shape Shifter's Combat",
-  "license": "LicenseRef-MITNC-1.0",
+  "license": "LicenseRef-MITNC-1.1",
   "icon": "assets/shape_shifters_combat/icon.png",
   "description": "Build a team of Shifters and challenge the Phantom Spade Master or your friends in an eight-player auto battler.",
   "environment": "*",
