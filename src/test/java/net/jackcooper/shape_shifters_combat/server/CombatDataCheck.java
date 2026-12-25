@@ -18,6 +18,7 @@ import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.jackcooper.shape_shifters_combat.game.Piece;
 import net.jackcooper.shape_shifters_combat.game.RoomSettings;
+import net.jackcooper.shape_shifters_combat.master.VillageMasterCheck;
 import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
 import net.minecraft.util.Identifier;
 
@@ -553,6 +554,7 @@ public final class CombatDataCheck {
     public static void main(String[] args) throws IOException {
         check(language("en_us").keySet().equals(language("zh_cn").keySet()), "English and Chinese translation keys");
         defaults();
+        VillageMasterCheck.run();
         interest();
         System.out.println("Interest tiers, stacking, shop spending, round rewards and overrides passed.");
         lobbyReady();

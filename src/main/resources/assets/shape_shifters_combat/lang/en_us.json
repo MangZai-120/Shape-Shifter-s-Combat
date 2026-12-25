@@ -1,7 +1,6 @@
 {
   "entity.shape_shifters_combat.master": "Phantom Spade Master",
   "item.shape_shifters_combat.board": "Shifter Board",
-  "message.shape_shifters_combat.master_arrived": "The Phantom Spade Master is at %s, %s, %s. Right-click to challenge him!",
   "modmenu.nameTranslation.shape_shifters_combat": "Shape Shifter's Combat",
   "modmenu.descriptionTranslation.shape_shifters_combat": "Build a team of Shifters and challenge the Phantom Spade Master or your friends in an eight-player auto battler.",
   "shape_shifters_combat.title": "Shape Shifter's Combat",

@@ -32,7 +32,7 @@ public final class MasterEntity extends MobEntity {
     @Override
     public EntityData initialize(ServerWorldAccess world, LocalDifficulty difficulty, SpawnReason reason,
                                  EntityData data, NbtCompound nbt) {
-        if (reason == SpawnReason.COMMAND) setPersistent();
+        if (reason == SpawnReason.COMMAND || reason == SpawnReason.STRUCTURE) setPersistent();
         return super.initialize(world, difficulty, reason, data, nbt);
     }
 

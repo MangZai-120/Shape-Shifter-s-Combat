@@ -12,7 +12,7 @@ Original work in this repository is licensed under [MIT + NO CLAUDE (MITNC-1.0)]
 
 The mod ID is `shape_shifters_combat`. This build only loads boards, masters and friend lists saved under the current ID. Back up older worlds before opening them. Data from the previous development ID will not migrate automatically.
 
-客户端和服务器都要安装同一份 `shape-shifters-combat-1.1.2.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。升级时移除旧版 JAR，并同步更新服务器和所有客户端。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
+客户端和服务器都要安装同一份 `shape-shifters-combat-1.1.3.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。升级时移除旧版 JAR，并同步更新服务器和所有客户端。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
 
 ## 数据包
 
@@ -26,7 +26,9 @@ The server can add forms, abilities, perks and bonds with a [data pack](examples
 
 在 Minecraft 的「选项 → 语言」中切换「简体中文」或「English (US)」。每位棋手都可以自己选择语言，聊天邀请和对局提示也会跟随接收者的设置。玩家名和命令保持原样。
 
-Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Replace the previous JAR with `shape-shifters-combat-1.1.2.jar` on the server and all clients.
+Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Replace the previous JAR with `shape-shifters-combat-1.1.3.jar` on the server and all clients.
+
+**1.1.3** — Each Overworld village has a fixed 20% chance of hosting one Phantom Spade Master. Look near the village center. Revisiting a village or restarting the server does not reroll the result.
 
 **1.1.1** — Added an interest system. Save 10, 20 or 30 gold at round end to earn 2, 4 or 6 gold in interest. Nest Egg adds 1, 2 or 3 more, for a maximum of 9 gold per round.
 
@@ -133,7 +135,8 @@ Choose **Options → Language → English (US)** in Minecraft. Each player can u
 - 手持棋盘右键非好友只发好友申请。双方成为好友后，房主可右键好友或在房间列表邀请，邀请有效期为 60 秒。
 - 房间里，其他真人都准备好后房主才能确认。单人房由房主自己确认。满员和最后一名成员准备都不会自动开局。
 - 倒计时期间任何成员都可取消匹配并保留席位。取消者和房主需重新确认，其他成员保留准备状态。有人加入、离席、断线或房主变更也会停止倒计时。
-- 主世界白天开启生物生成时，大师会尝试在玩家附近 12–28 格的天然地面出现，成功时屏幕下方会提示坐标。也可用 `/summon shape_shifters_combat:master ~ ~ ~`。
+- 主世界每座自然生成的村庄有 20% 概率出现一位幻铲铲大师，通常在村庄中心附近。旧存档里的村庄加载时也会判定。结果由世界种子和村庄起始区块决定，多人到访、重进存档都不会重抽。
+- 大师需要开启 `doMobSpawning` 且有安全落脚点。生成后会留在村庄，死亡后不自动补刷。仍可用 `/summon shape_shifters_combat:master ~ ~ ~` 手动召唤。
 - Esc 可收起房间或对局，使用棋盘或 `/combat room` 返回。关闭大厅会取消排队。世界和倒计时继续运转，请在安全处开局。对局开始后离席或断线由电脑接管，不能重新加入。房间不跨服务器重启保存。
 
 ### 自定义房规

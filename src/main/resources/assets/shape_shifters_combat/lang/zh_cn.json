@@ -1,7 +1,6 @@
 {
   "entity.shape_shifters_combat.master": "幻铲铲大师",
   "item.shape_shifters_combat.board": "幻形者棋盘",
-  "message.shape_shifters_combat.master_arrived": "幻铲铲大师在 %s, %s, %s 摆下了棋盘，右键向他挑战！",
   "modmenu.nameTranslation.shape_shifters_combat": "幻形者大战",
   "modmenu.descriptionTranslation.shape_shifters_combat": "集结幻形者，挑战幻铲铲大师或邀请好友进行八人自走棋对战。",
   "shape_shifters_combat.title": "幻形者大战",
