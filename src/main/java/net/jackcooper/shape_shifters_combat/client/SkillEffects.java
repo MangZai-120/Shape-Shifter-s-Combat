@@ -392,7 +392,7 @@ final class SkillEffects {
                 rim(m, out, center, 63, .55f + p * .43f, fade(hue, p));
                 if (form.ability.visual == Form.Skill.PACK) thread(m, out, u.cell(), aim, p, 0xff8a55);
             }
-            case RING, PACK_BITE, VEX_STRIKE -> { }
+            case RING, PACK_BITE, VEX_STRIKE, CUSTOM -> { }
         }
     }
 
