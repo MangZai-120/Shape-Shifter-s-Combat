@@ -474,6 +474,51 @@ public final class CombatDataCheck {
                 && publicGame.view(host).seconds() == 45, "public matches only use ordinary bots and default rules");
     }
 
+    private static void visibleBonds() {
+        var builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"), """
+                {"starting_level":5,"starting_gold":20,"draft_rounds":[],"first_plan_seconds":1,
+                 "battle_seconds":3,"result_ticks":2,"opening_shop":[["shape_shifters_combat:axolotl"],
+                 ["shape_shifters_combat:aling"],["shape_shifters_combat:snow"],
+                 ["shape_shifters_combat:orcafis"],["shape_shifters_combat:axolotl"]]}
+                """);
+        Catalog book = builder.build();
+        Bond tide = book.bonds.get(MOD + "tide");
+        Bond ward = book.bonds.get(MOD + "ward");
+        check(tide.level(1) == 0 && tide.level(2) == 1 && tide.level(3) == 1 && tide.level(4) == 2,
+                "bond display uses tier index, not number of forms");
+        check(tide.includes(book.forms.get(MOD + "snow")) && !tide.includes(book.forms.get(MOD + "allay"))
+                && !book.forms.get(MOD + "wolf_pup").clan.includes(book.forms.get(MOD + "wolf_pup")),
+                "highlight only regular members");
+        var ids = new ArrayList<UUID>();
+        for (int i = 0; i < 8; i++) ids.add(new UUID(8,i));
+        var game = new Match(ids.stream().map(UUID::toString).toList(), ids, book, new Random(43));
+        for (int i = 0; i < ids.size(); i++) {
+            UUID id = ids.get(i);
+            var opening = game.view(id);
+            check(opening.opponentBonds().isEmpty(), "hidden preparation");
+            for (int slot = 0; slot < (i % 2 == 0 ? 5 : 2); slot++)
+                game.command(id, new Wire.Command(id, "buy", slot, 0, opening.shop()[slot].id));
+        }
+        for (int i = 0; i < 20; i++) game.tick();
+        for (UUID id : ids) {
+            var view = game.view(id);
+            check(view.phase() == Wire.Phase.FIGHT, "show bonds in battle");
+            var active = view.opponentBonds();
+            if (view.opponent() % 2 == 0) {
+                check(active.size() == 2 && active.get(tide) == 4 && active.get(ward) == 2,
+                        "duplicate forms count once, inactive bonds hidden");
+            } else check(active.size() == 1 && active.get(tide) == 2, "counts relative to viewer");
+        }
+        for (int i = 0; i < 65 && game.view(ids.get(0)).phase() == Wire.Phase.FIGHT; i++) game.tick();
+        check(game.view(ids.get(0)).phase() == Wire.Phase.RESULT && !game.view(ids.get(0)).opponentBonds().isEmpty(),
+                "show starting bonds through results");
+        game.tick();
+        game.tick();
+        check(game.view(ids.get(0)).phase() == Wire.Phase.PLAN && game.view(ids.get(0)).opponentBonds().isEmpty(),
+                "new preparation clears opponent tiers");
+    }
+
     private static void spectators() {
         Catalog.Builder builder = new Catalog.Builder();
         builder.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"),
@@ -513,6 +558,7 @@ public final class CombatDataCheck {
         lobbyReady();
         openingPairs();
         matchmaking();
+        visibleBonds();
         spectators();
         deer();
         crowdedFront();

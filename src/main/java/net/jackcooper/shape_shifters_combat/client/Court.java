@@ -5,6 +5,7 @@ import net.jackcooper.shape_shifters_combat.Wire.Unit;
 import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.Wire.Phase;
 import net.jackcooper.shape_shifters_combat.game.Board;
+import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -20,6 +21,7 @@ import org.joml.Matrix4f;
 
 final class Court {
     private final UnitBars bars = new UnitBars();
+    Bond selectedBond;
     final UpgradeEffects upgrades = new UpgradeEffects();
     private boolean barsDirty = true;
     private static final float[] HEX_X = {0, 1, 1, 0, -1, -1};
@@ -242,6 +244,9 @@ final class Court {
             }
         }
         buffers.draw();
+        if (selectedBond != null && (!BoardShaders.shadersEnabled() || BoardShaders.cameraPass())) {
+            SkillEffects.highlightBond(m, buffers, view.units(), positions, selectedBond, draggedSlot, time);
+        }
         long now = Util.getMeasuringTimeMs();
         for (Unit u : view.units()) {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
@@ -305,6 +310,14 @@ final class Court {
             barsDirty = false;
         }
         bars.draw(ctx);
+        if (selectedBond != null) {
+            int color = (175 + Math.round(75 * MathHelper.sin(time * 5))) << 24 | 0x64caff;
+            for (Unit u : view.units()) {
+                Fighter f = actors[u.id()];
+                if (u.enemy() || f.barHp <= 0 || !selectedBond.includes(u.piece().form())) continue;
+                UnitBars.highlight(ctx, u, f.barX, f.barY, view.phase(), color);
+            }
+        }
         if (!hasText) return;
         for (int i = 0; i < view.units().size(); i++) {
             Unit u = view.units().get(i);

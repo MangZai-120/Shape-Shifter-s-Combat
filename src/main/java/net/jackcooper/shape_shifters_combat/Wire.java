@@ -11,6 +11,8 @@ import java.util.Locale;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.jackcooper.shape_shifters_combat.game.Board;
+import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Card;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
 import net.jackcooper.shape_shifters_combat.game.Form;
@@ -81,6 +83,19 @@ public final class Wire {
                        int watching, int stepTicks, int battleSeconds) {
         public boolean spectating() { return watching >= 0; }
         public int perspective() { return spectating() ? watching : me; }
+
+        // Combat snapshots keep fallen fighters and mirror enemy flags for the current viewer.
+        public Map<Bond, Integer> opponentBonds() {
+            if (opponent < 0 || (phase != Phase.FIGHT && phase != Phase.RESULT)) return Map.of();
+            Piece[] lineup = new Piece[Board.HOME];
+            int i = 0;
+            for (Unit unit : units) {
+                if (unit.enemy() && !unit.piece().form().summon()) lineup[i++] = unit.piece();
+            }
+            Map<Bond, Integer> counts = Bond.count(lineup);
+            counts.entrySet().removeIf(e -> e.getKey().level(e.getValue()) == 0);
+            return counts;
+        }
     }
     public record State(UUID room, boolean open, Lobby lobby, View game) {}
     public record Promotion(int seat, Piece piece, int slot) {}

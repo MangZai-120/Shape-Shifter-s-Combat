@@ -2,6 +2,7 @@ package net.jackcooper.shape_shifters_combat.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.jackcooper.shape_shifters_combat.ShapeShiftersCombat;
+import net.jackcooper.shape_shifters_combat.Wire.Phase;
 import net.jackcooper.shape_shifters_combat.Wire.Unit;
 import net.minecraft.client.gl.VertexBuffer;
 import net.minecraft.client.gui.DrawContext;
@@ -64,6 +65,19 @@ final class UnitBars {
         if (mesh != null) mesh.close();
         mesh = null;
         visible = false;
+    }
+
+    private static int leftEdge(Unit unit, Phase phase) {
+        return phase == Phase.PLAN ? 32 : 25 + unit.piece().stars() * 6;
+    }
+
+    private static int height(Unit unit, Phase phase) {
+        return phase == Phase.PLAN ? 21 : phase == Phase.FIGHT && unit.goal() > 0 ? 12 : 8;
+    }
+
+    static void highlight(DrawContext ctx, Unit unit, int x, int y, Phase phase, int color) {
+        int left = leftEdge(unit, phase);
+        ctx.drawBorder(x - left - 1, y - 1, left + (phase == Phase.PLAN ? 32 : 24) + 2, height(unit, phase) + 2, color);
     }
 
     void plan(Unit unit, int x, int top) {

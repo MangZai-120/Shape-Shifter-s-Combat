@@ -12,7 +12,7 @@ Original work in this repository is licensed under [MIT + NO CLAUDE (MITNC-1.0)]
 
 The mod ID is `shape_shifters_combat`. This build only loads boards, masters and friend lists saved under the current ID. Back up older worlds before opening them. Data from the previous development ID will not migrate automatically.
 
-客户端和服务器都要安装同一份 `shape-shifters-combat-1.1.1.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。升级时移除旧版 JAR，并同步更新服务器和所有客户端。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
+客户端和服务器都要安装同一份 `shape-shifters-combat-1.1.2.jar`，以及 Fabric API、SSC、SSCA 和它们的前置。升级时移除旧版 JAR，并同步更新服务器和所有客户端。中英文联机测试使用 Java 17、SSC 1.10.4、SSCA 8.2.0-dev.61 和 GeckoLib 4.8.4。
 
 ## 数据包
 
@@ -26,13 +26,15 @@ The server can add forms, abilities, perks and bonds with a [data pack](examples
 
 在 Minecraft 的「选项 → 语言」中切换「简体中文」或「English (US)」。每位棋手都可以自己选择语言，聊天邀请和对局提示也会跟随接收者的设置。玩家名和命令保持原样。
 
-Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Replace the previous JAR with `shape-shifters-combat-1.1.1.jar` on the server and all clients.
+Choose **Options → Language → English (US)** in Minecraft. Each player can use their own language in the same match. Replace the previous JAR with `shape-shifters-combat-1.1.2.jar` on the server and all clients.
 
 **1.1.1** — Added an interest system. Save 10, 20 or 30 gold at round end to earn 2, 4 or 6 gold in interest. Nest Egg adds 1, 2 or 3 more, for a maximum of 9 gold per round.
 
 ## 射程与技能
 
 商店中有 27 种棋子。射程按六角格的最短步数计算。招募卡标出攻击类型，悬停查看格数、技能和充能次数。
+
+点击左侧羁绊，场上属于该羁绊的己方棋子会出现蓝色光圈，再次点击可取消。重复形态都会高亮，羁绊只计一次。开战后，右上角显示对方已激活的羁绊等级，悬停可查看上阵形态数和各档门槛。阵亡和中途召唤不会改变本轮羁绊。
 
 | 类型 | 射程 | 可招募棋子 |
 | --- | --- | --- |

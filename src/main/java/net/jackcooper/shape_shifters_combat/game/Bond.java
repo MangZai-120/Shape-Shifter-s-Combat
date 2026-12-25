@@ -44,9 +44,18 @@ public final class Bond {
         return 0;
     }
 
+    public boolean includes(Form form) {
+        return !form.summon() && (form.clan == this || form.role == this);
+    }
+
+    public int level(int count) {
+        for (int i = tiers.size() - 1; i >= 0; i--) if (count >= tiers.get(i).count) return i + 1;
+        return 0;
+    }
+
     public List<Effect> active(int n) {
-        for (int i = tiers.size() - 1; i >= 0; i--) if (n >= tiers.get(i).count) return tiers.get(i).effects;
-        return List.of();
+        int level = level(n);
+        return level == 0 ? List.of() : tiers.get(level - 1).effects;
     }
 
     public static Map<Bond, Integer> count(Piece[] pieces) {

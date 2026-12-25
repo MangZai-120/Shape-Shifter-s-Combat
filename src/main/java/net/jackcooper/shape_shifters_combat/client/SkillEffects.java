@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import net.jackcooper.shape_shifters_combat.Wire.Unit;
 import net.jackcooper.shape_shifters_combat.game.Board;
+import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Form;
 import net.minecraft.client.render.LightmapTextureManager;
 import net.minecraft.client.render.OverlayTexture;
@@ -90,6 +91,23 @@ final class SkillEffects {
 
     private static RenderLayer emissive(String texture) {
         return RenderLayer.getEntityTranslucentEmissive(new Identifier("minecraft", "textures/" + texture + ".png"));
+    }
+
+    // Render in the board pass, below the models, using the same interpolated positions as their shadows.
+    static void highlightBond(MatrixStack m, VertexConsumerProvider.Immediate buffers, List<Unit> units,
+                              Court.Positions positions, Bond bond, int draggedSlot, float time) {
+        float pulse = .5f + .5f * MathHelper.sin(time * 5);
+        var entry = m.peek();
+        var light = buffers.getBuffer(LIGHT);
+        for (Unit u : units) {
+            if (u.enemy() || u.hp() <= 0 || (draggedSlot < Board.HOME && u.cell() == draggedSlot)
+                    || !bond.includes(u.piece().form())) continue;
+            float x = positions.x[u.id()], z = positions.z[u.id()];
+            circle(entry, light, x, .035f, z, .78f, .78f, 0x661253ff);
+            circle(entry, light, x, .040f, z, .78f, .10f, 0xff2781ff);
+            circle(entry, light, x, .045f, z, .80f + .15f * pulse, .048f, 0xff83eaff);
+        }
+        buffers.draw();
     }
 
     void render(MatrixStack matrices, VertexConsumerProvider.Immediate buffers, List<Unit> units,

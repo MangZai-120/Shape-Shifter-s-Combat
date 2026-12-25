@@ -52,8 +52,12 @@ final class TableScreen extends Screen {
     private static final int BENCH_X = 229, BENCH_Y = 492, BENCH_STEP = 78, BENCH_HEIGHT = 79;
     private static final int SELL_X = 875, SELL_Y = 542, SELL_W = 176, SELL_H = 43;
     private static final int SHOP_X = 215, SHOP_Y = 56, SHOP_W = 561, SHOP_H = 148;
+    private static final int SHOP_Z = 170;
+    // Preview models add their own depth on top of the shop, including animated geometry.
+    private static final int POPUP_Z = SHOP_Z + 256;
     private static final int LEFT_SELL = 29, DROP_Y = 493, DROP_H = 92;
     private record Grab(int slot, Piece piece, int x, int y) {}
+    private record RivalBond(Bond bond, int count, int level, int x, int y, int width) {}
     private record Hit(int x, int y, int w, int h, Runnable run) {
         boolean has(double px, double py) { return px >= x && px < x + w && py >= y && py < y + h; }
     }
@@ -64,6 +68,9 @@ final class TableScreen extends Screen {
     private final Court court = new Court();
     private final TablePanels panels = new TablePanels();
     private List<Bond> bondOrder = List.of();
+    private final List<RivalBond> rivalBonds = new ArrayList<>(6);
+    private int rivalPage, rivalPages;
+    private RivalBond hoveredRival;
     private final BattleAudio audio = new BattleAudio();
     final TableMusic music = new TableMusic();
     private Catalog catalog;
@@ -105,6 +112,10 @@ final class TableScreen extends Screen {
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
         boolean changedView = next != null && (game == null || game.watching() != next.watching());
+        if (next == null || changedView || next.round() != game.round()) {
+            court.selectedBond = null;
+            rivalPage = 0;
+        }
         if (next != null) {
             chat = null;
             search = null;
@@ -260,23 +271,24 @@ final class TableScreen extends Screen {
         tooltipUnit = null;
         hoveredCard = null;
         hoveredBond = null;
+        hoveredRival = null;
         time = (Util.getMeasuringTimeMs() - origin) * .001f;
         if (lobby != null) drawLobby(ctx);
         else if (game != null) drawGame(ctx);
+        m.translate(0, 0, POPUP_Z);
         if (help || exiting) {
             controls.clear();
-            m.translate(0, 0, 350);
             ctx.fill(0, 0, W, H, 0xb509151e);
             if (exiting) confirm(ctx);
             else instructions(ctx);
         } else if (hoveredCard != null) {
-            m.translate(0, 0, 280);
             panel(ctx, 554, 58, 284, 62);
             Vanilla.item(ctx, cardIcon(hoveredCard), 565, 71, 34);
             fit(ctx, hoveredCard.name.getString(), 608, 66, 215, 1.65f, GOLD);
             wrapped(ctx, hoveredCard.description.getString(), 608, 82, 215, 34, 1.38f, PAPER, false);
+        } else if (hoveredRival != null) {
+            drawRivalTip(ctx, hoveredRival);
         } else if (hoveredBond != null || tooltip != null) {
-            m.translate(0, 0, 280);
             if (hoveredBond != null) drawBondTip(ctx, hoveredBond);
             else drawTip(ctx);
         }
@@ -663,9 +675,21 @@ final class TableScreen extends Screen {
         if (!shopCached || !fighting()) Vanilla.item(c, Items.ENCHANTED_BOOK, 28, 81, 28);
         for (int i = 0; i < bondOrder.size(); i++) {
             int y = 115 + 33 * i;
-            if (!over(23, y, 174, 31)) continue;
-            hoveredBond = bondOrder.get(i);
-            c.drawBorder(26, y, 28, 28, 0xfffefcae);
+            Bond bond = bondOrder.get(i);
+            if (court.selectedBond == bond) {
+                c.fill(23, y - 1, 197, y + 29, 0x40247bff);
+                c.drawBorder(23, y - 1, 174, 30, 0xff1976e6);
+            } else if (over(23, y, 174, 31)) {
+                hoveredBond = bond;
+                c.drawBorder(26, y, 28, 28, 0xfffefcae);
+            }
+            controls.add(new Hit(23, y, 174, 31, () -> court.selectedBond = court.selectedBond == bond ? null : bond));
+        }
+        for (RivalBond entry : rivalBonds) {
+            if (grab == null && over(entry.x, entry.y, entry.width, 23)) {
+                hoveredRival = entry;
+                c.drawBorder(entry.x, entry.y, entry.width, 23, 0xffffde86);
+            }
         }
         Vanilla.item(c, Items.CLOCK, 358, 14, 25);
         String stage = switch (game.phase()) {
@@ -706,6 +730,7 @@ final class TableScreen extends Screen {
             controls.clear();
             tooltip = null;
             hoveredBond = null;
+            hoveredRival = null;
             c.getMatrices().translate(0, 0, 160);
             panel(c, 334, 185, 412, 217);
             Vanilla.item(c, self.rank() == 1 ? Items.GOLDEN_HELMET : Items.IRON_SWORD, 380, 209, 42);
@@ -721,7 +746,7 @@ final class TableScreen extends Screen {
         } else {
             if (showShop) {
                 c.getMatrices().push();
-                c.getMatrices().translate(0, 0, 170);
+                c.getMatrices().translate(0, 0, SHOP_Z);
                 drawShop(c, range);
                 c.getMatrices().pop();
             }
@@ -813,11 +838,61 @@ final class TableScreen extends Screen {
         button(c, 694, 391, 139, 37, I18n.translate("shape_shifters_combat.draft.later"), SURFACE, () -> drafting = false);
     }
 
+    private void rivalHeader(DrawContext c) {
+        Map<Bond, Integer> counts = game.opponentBonds();
+        rivalPages = (counts.size() + 5) / 6;
+        rivalPage = Math.min(rivalPage, Math.max(0, rivalPages - 1));
+        fit(c, tr("bond.rival"), 867, 41, 140, 1.42f, INK);
+        if (rivalPages > 1) fit(c, "↕ " + (rivalPage + 1) + "/" + rivalPages, 1009, 41, 44, 1.3f, MUTED);
+        if (counts.isEmpty()) {
+            centerFit(c, tr("bond.inactive"), 960, 76, 180, 1.5f, MUTED);
+            return;
+        }
+        var page = counts.keySet().stream().sorted(Comparator.comparingInt((Bond b) -> b.level(counts.get(b))).reversed())
+                .skip(6L * rivalPage).limit(6).toList();
+        int columns = page.size() > 4 ? 3 : Math.min(2, page.size());
+        int width = 192 / columns - 2;
+        for (int i = 0; i < page.size(); i++) {
+            Bond bond = page.get(i);
+            int count = counts.get(bond), level = bond.level(count);
+            int x = 865 + (width + 2) * (i % columns);
+            int y = (page.size() <= 2 ? 71 : 58) + (i / columns) * 26;
+            rivalBonds.add(new RivalBond(bond, count, level, x, y, width));
+            Vanilla.slot(c, x, y, width, 23, 0x373737);
+            Vanilla.item(c, Vanilla.icon(bond), x + 3, y + 3, 17);
+            fit(c, bond.name.getString(), x + 22, y + 6, width - 43, 1.35f, bond.color);
+            centerFit(c, tr("bond.level", level), x + width - 12, y + 6, 18, 1.25f, 0xffdf79);
+        }
+    }
+
+    private void drawRivalTip(DrawContext c, RivalBond entry) {
+        Bond bond = entry.bond;
+        int x = 864, y = 112;
+        c.fill(x, y, x + 192, y + 108, 0xff1c1424);
+        c.drawBorder(x + 1, y + 1, 190, 106, 0xff804254);
+        fit(c, tr("bond.rival_tier", bond.name.getString(), entry.level, entry.count, bond.thresholds),
+                x + 8, y + 10, 176, 1.32f, bond.color);
+        wrapped(c, bond.description.getString(), x + 8, y + 29, 176, 68, 1.4f, 0xffffff, false);
+    }
+
     private void standings(DrawContext c) {
-        panel(c, 854, 71, 212, 332);
-        Vanilla.item(c, Items.GOLDEN_HELMET, 868, 80, 29);
-        left(c, I18n.translate("shape_shifters_combat.hud.players"), 905, 87, 1.8f, INK);
-        Vanilla.heart(c, 1028, 86, 18);
+        rivalBonds.clear();
+        rivalPages = 0;
+        boolean revealed = game.opponent() >= 0 && (fighting() || game.phase() == Phase.RESULT);
+        if (revealed) panel(c, 854, 8, 212, 395);
+        if (game.opponent() >= 0) {
+            if (!revealed) panel(c, 844, 10, 222, 46);
+            Vanilla.item(c, Items.IRON_SWORD, 865, revealed ? 15 : 20, 23);
+            fit(c, tr(game.echo() ? "hud.mirror" : "hud.versus", seatName(game.seats().get(game.opponent()))),
+                    894, revealed ? 20 : 26, 160, 1.6f, RED);
+        }
+        if (revealed) rivalHeader(c);
+        else {
+            panel(c, 854, 71, 212, 332);
+            Vanilla.item(c, Items.GOLDEN_HELMET, 868, 80, 29);
+            left(c, tr("hud.players"), 905, 87, 1.8f, INK);
+            Vanilla.heart(c, 1028, 86, 18);
+        }
         Vanilla.slot(c, 865, 112, 190, 279, 0x303030);
         seatOrder = IntStream.range(0, game.seats().size()).boxed().sorted(Comparator.comparingInt(i -> {
             Seat s = game.seats().get(i);
@@ -876,12 +951,6 @@ final class TableScreen extends Screen {
         Vanilla.slot(c, 495, 13, 110, 29, 0x353535);
         Vanilla.heart(c, 621, 17, 20);
         left(c, game.seats().get(game.perspective()).hp() + " / " + catalog.rules.life, 653, 20, 1.7f, INK);
-        if (game.opponent() >= 0) {
-            panel(c, 844, 10, 222, 46);
-            Vanilla.item(c, Items.IRON_SWORD, 855, 19, 26);
-            fit(c, I18n.translate(game.echo() ? "shape_shifters_combat.hud.mirror" : "shape_shifters_combat.hud.versus",
-                    seatName(game.seats().get(game.opponent()))), 888, 26, 161, 1.63f, RED);
-        }
         standings(c);
         if (shopCached && fighting()) {
             bondOrder = List.of();
@@ -1185,7 +1254,7 @@ final class TableScreen extends Screen {
         Set<Form> bench = new LinkedHashSet<>();
         Set<Form> missing = new LinkedHashSet<>();
         for (Form f : catalog.forms.values()) {
-            if (!f.summon() && (f.clan == bond || f.role == bond)) missing.add(f);
+            if (bond.includes(f)) missing.add(f);
         }
         // Scan the board first, so a duplicate in reserve never counts toward the next tier.
         for (int i = 0; i < game.slots().length; i++) {
@@ -1205,7 +1274,7 @@ final class TableScreen extends Screen {
         }
         int height = 123 + 22 * (deployed.size() + reserved.size() + absent.size());
         int x = 226, y = Math.max(60, Math.min(471 - height, mouseY - 54));
-        c.fill(x, y, x + 418, y + height, 0xfa100010);
+        c.fill(x, y, x + 418, y + height, 0xff100010);
         c.drawBorder(x + 2, y + 2, 414, height - 4, 0xff5522aa);
         fit(c, I18n.translate("shape_shifters_combat.bond.count", bond.name.getString(), count), x + 15, y + 14, 135, 1.9f, bond.color);
         fit(c, progress, x + 156, y + 16, 246, 1.62f, 0xffdd79);
@@ -1407,6 +1476,12 @@ final class TableScreen extends Screen {
 
     @Override public boolean mouseScrolled(double mx, double my, double amount) {
         if (canSearch() && chat != null && chat.scroll(ux(mx), uy(my), amount)) return true;
+        if (game != null && !help && !exiting && rivalPages > 1 && amount != 0
+                && ux(mx) >= 854 && ux(mx) < 1066 && uy(my) >= 39 && uy(my) < 110) {
+            rivalPage = Math.floorMod(rivalPage + (amount < 0 ? 1 : -1), rivalPages);
+            panels.invalidate();
+            return true;
+        }
         if (game != null && !help && !drafting && !exiting && !bondOrder.isEmpty() && catalog.bonds.size() > 8
                 && ux(mx) >= 14 && ux(mx) < 208 && uy(my) >= 71 && uy(my) < 397 && amount != 0) {
             bondPage = Math.floorMod(bondPage + (amount < 0 ? 1 : -1), (catalog.bonds.size() + 7) / 8);
@@ -1449,6 +1524,7 @@ final class TableScreen extends Screen {
         if (lobby != null || exiting || help || drafting) return true;
         if (overShop(x, y) || button != 0 || game == null) return true;
         int at = slot(x, y);
+        if (at < 0 || at < Board.HOME && game.slots()[at] == null) court.selectedBond = null;
         if (at >= 0 && canDrag(at) && game.slots()[at] != null) {
             grab = new Grab(at, game.slots()[at], x, y);
             moved = false;
@@ -1516,6 +1592,7 @@ final class TableScreen extends Screen {
             if (exiting || help) exiting = help = false;
             else if (drafting) drafting = false;
             else if (grab != null) grab = null;
+            else if (court.selectedBond != null) court.selectedBond = null;
             else if (shop) shop = false;
             else if (lobby != null && lobby.hall()) send("leave");
             else if (game != null && game.phase() == Phase.END) send("hall");
