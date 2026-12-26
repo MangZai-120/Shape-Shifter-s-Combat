@@ -101,10 +101,9 @@ public final class Wire {
     public record Promotion(int seat, Piece piece, int slot) {}
 
     // A promotion is a one-shot event. Do not replay it on reconnect or resend it in each combat snapshot.
-    public static void sendPromotions(ServerPlayerEntity player, UUID room, int viewer, List<Promotion> events) {
+    public static void sendPromotions(ServerPlayerEntity player, UUID room, List<Promotion> events) {
         PacketByteBuf buf = PacketByteBufs.create();
-        var shown = events.stream().map(e -> e.seat == viewer ? e : new Promotion(e.seat, e.piece, -1)).toList();
-        buf.writeUuid(room).writeString(JSON.toJson(shown), 131072);
+        buf.writeUuid(room).writeString(JSON.toJson(events), 131072);
         ServerPlayNetworking.send(player, PROMOTIONS, buf);
     }
 

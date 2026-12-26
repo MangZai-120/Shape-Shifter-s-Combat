@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.function.BiConsumer;
 import net.jackcooper.shape_shifters_combat.Wire.Command;
+import net.jackcooper.shape_shifters_combat.Wire.Unit;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Card;
@@ -32,6 +33,9 @@ final class Squad {
     final String name;
     final Random random;
     final Piece[] slots = new Piece[Board.SLOTS];
+    private final Piece[] previewSlots = new Piece[Board.HOME];
+    private List<Card> previewCards = List.of();
+    private List<Unit> preview = List.of();
     final Form[] shop = new Form[Board.SHOP_SIZE];
     private final BiConsumer<Piece, Integer> onUpgrade;
     final List<Card> cards = new ArrayList<>(3);
@@ -159,6 +163,21 @@ final class Squad {
         }
     }
 
+    // Only deployed pieces and acquired cards affect the planning preview. A shop
+    // refresh or a clock update must not construct another set of combatants.
+    boolean previewCurrent() {
+        return Arrays.equals(previewSlots, 0, Board.HOME, slots, 0, Board.HOME) && cards.equals(previewCards);
+    }
+
+    List<Unit> preview() {
+        if (!previewCurrent()) {
+            preview = List.copyOf(Battle.preview(this));
+            System.arraycopy(slots, 0, previewSlots, 0, Board.HOME);
+            previewCards = List.copyOf(cards);
+        }
+        return preview;
+    }
+
     int deployed() {
         return Integer.bitCount(occupiedCells());
     }
@@ -214,7 +233,7 @@ final class Squad {
             case "sell" -> sell(a, b, c.target());
             case "reserve" -> { } // Ignore late battle commands after the phase has changed.
             case "move" -> {
-                if (!occupied(a) || b < 0 || b >= slots.length || a == b) return;
+                if (!matchesDrag(c) || b < 0 || b >= slots.length || a == b) return;
                 if (a >= Board.HOME && b < Board.HOME && slots[b] == null && deployed() >= level) {
                     notice = level == Board.MAX_LEVEL
                             ? Text.translatable("shape_shifters_combat.match.cap", Board.MAX_LEVEL)
@@ -249,7 +268,7 @@ final class Squad {
             case "reserve" -> {
                 // A battle owns a separate snapshot. Queue only into empty home cells, never swap a live unit out.
                 int from = c.a(), to = c.b();
-                if (from < Board.HOME || !occupied(from) || to < 0 || to >= Board.HOME) return false;
+                if (from < Board.HOME || !matchesDrag(c) || to < 0 || to >= Board.HOME) return false;
                 if (slots[to] != null) notice = Text.translatable("shape_shifters_combat.match.occupied");
                 else if (deployed() >= level) notice = Text.translatable("shape_shifters_combat.match.no_space");
                 else {
@@ -288,6 +307,13 @@ final class Squad {
         else if (coins >= rules.rerollCost) coins -= rules.rerollCost;
         else { notice = Text.translatable("shape_shifters_combat.match.reroll", rules.rerollCost); return; }
         refresh();
+    }
+
+    private boolean matchesDrag(Command command) {
+        // Earlier v2 clients sent an empty target. New drags identify the piece as the
+        // player saw it before a previous swap or promotion arrived.
+        return occupied(command.a()) && (command.target().isEmpty()
+                || command.target().equals(catalog.dragTarget(round, slots[command.a()])));
     }
 
     private boolean occupied(int i) { return i >= 0 && i < slots.length && slots[i] != null; }

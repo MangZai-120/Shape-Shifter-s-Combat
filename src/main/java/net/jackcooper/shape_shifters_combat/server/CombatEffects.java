@@ -14,8 +14,9 @@ import net.jackcooper.shape_shifters_combat.game.Form;
 
 /** Resolve composition once on deployment. The damage loop only visits applicable damage effects. */
 final class CombatEffects {
+    private static final int STAT_COUNT = Op.values().length;
     private final Map<Event, List<Effect>> byEvent = new EnumMap<>(Event.class);
-    private final int[] stats = new int[Op.values().length];
+    private final int[] stats = new int[STAT_COUNT];
     private final Set<Effect> used = new HashSet<>();
     private final Set<Effect> executing = new HashSet<>();
 

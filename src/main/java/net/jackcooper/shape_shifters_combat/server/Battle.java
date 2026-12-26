@@ -298,6 +298,14 @@ final class Battle {
         return lowestAlly(f, Board.SIZE, null, false);
     }
 
+    private void healWithSong(Fighter singer) {
+        int percent = singer.stat(Op.SONG_PERCENT);
+        if (percent <= 0) return;
+        // A hurt effect can defeat the last ally during the triggering attack.
+        Fighter ally = weakest(singer);
+        if (ally != null) ally.heal(pct(singer.power, percent));
+    }
+
     // Reapplying a shield keeps the stronger value and the latest expiry.
     private void shield(Fighter target, int amount) {
         shield(target, amount, rules.shieldTicks);
@@ -385,7 +393,7 @@ final class Battle {
         trigger(Event.ATTACK, f, ally);
         if (f.skill) mend(f, ally);
         else ally.heal(pct(f.power, f.param("normal")));
-        if (f.stat(Op.SONG_PERCENT) > 0) weakest(f).heal(pct(f.power, f.stat(Op.SONG_PERCENT)));
+        healWithSong(f);
         return true;
     }
 
@@ -655,7 +663,7 @@ final class Battle {
         if (f.form.skill == Skill.EXCHANGE && f.firstStrike) exchange(f, t);
         if (f.form.skill == Skill.FIREBALL) ignite(f, t, f.param("normal_burn_ticks"));
         f.heal(pct(f.max, f.stat(Op.REGEN_PERCENT)) + pct(total, f.stat(Op.LIFESTEAL_PERCENT)));
-        if (f.stat(Op.SONG_PERCENT) > 0) weakest(f).heal(pct(power, f.stat(Op.SONG_PERCENT)));
+        healWithSong(f);
         if (!f.skill) return;
         castSkill(f, t, hitPower);
         damage(f, t, pct(power, f.stat(Op.SKILL_DAMAGE_PERCENT)));
@@ -735,6 +743,7 @@ final class Battle {
             }
             case RIPPLE -> {
                 Fighter first = weakest(f);
+                if (first == null) return;
                 first.boundUntil = first.burningUntil = 0;
                 first.igniter = null;
                 first.heal(pct(power, f.param("heal")));
@@ -897,7 +906,7 @@ final class Battle {
     }
 
     List<Unit> view(int owner) {
-        List<Unit> units = new ArrayList<>();
+        List<Unit> units = new ArrayList<>(fighters.size());
         boolean flip = owner == right;
         boolean ended = done();
         for (Fighter f : fighters) {

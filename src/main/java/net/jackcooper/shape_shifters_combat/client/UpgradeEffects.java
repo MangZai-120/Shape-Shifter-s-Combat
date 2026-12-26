@@ -2,15 +2,18 @@ package net.jackcooper.shape_shifters_combat.client;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import net.jackcooper.shape_shifters_combat.Wire.Phase;
 import net.jackcooper.shape_shifters_combat.Wire.Promotion;
+import net.jackcooper.shape_shifters_combat.Wire.View;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Piece;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 
-/** Short-lived effects owned by one open table. Only the owner receives slot numbers. */
+/** Short-lived promotion notices and slot effects for the current perspective. */
 final class UpgradeEffects {
     private static final int SHOW_MS = 1650;
     private static final int POP_MS = 850;
@@ -25,13 +28,22 @@ final class UpgradeEffects {
 
     void row(int seat, int y) { rows[seat] = y; }
 
-    void add(Promotion event, int me) {
+    void clear() {
+        for (var queue : queues) queue.clear();
+        Arrays.fill(pops, null);
+    }
+
+    void add(Promotion event, View game) {
+        // Legacy servers also announce bench promotions with an undisclosed slot (-1).
+        if (game.spectating() && (game.phase() != Phase.PLAN || event.seat() != game.watching()
+                || event.slot() < 0 || event.slot() >= Board.HOME
+                || !event.piece().equals(game.slots()[event.slot()]))) return;
         long now = Util.getMeasuringTimeMs();
         var queue = queues.get(event.seat());
         while (!queue.isEmpty() && now - queue.getFirst().start >= SHOW_MS) queue.removeFirst();
         long start = queue.isEmpty() ? now : Math.max(now, queue.getLast().start + SHOW_MS);
         queue.addLast(new Notice(event.piece(), start));
-        if (event.seat() == me && event.slot() >= 0 && event.slot() < pops.length)
+        if (event.seat() == game.perspective() && event.slot() >= 0 && event.slot() < pops.length)
             pops[event.slot()] = new Notice(event.piece(), now);
     }
 

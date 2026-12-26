@@ -1,7 +1,6 @@
 package net.jackcooper.shape_shifters_combat.server;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -38,6 +37,9 @@ final class Friends extends PersistentState {
     private final Map<UUID, Long> nextSend = new HashMap<>();
     private final Map<Request, Long> nextRetry = new HashMap<>();
     private long nextCleanup;
+    private record Presence(UUID id, String name, boolean available) {}
+    private List<Presence> online = List.of();
+    private long directoryRevision;
 
     static Friends get(MinecraftServer server) {
         return server.getOverworld().getPersistentStateManager().getOrCreate(Friends::read, Friends::new, SAVE_ID);
@@ -50,6 +52,7 @@ final class Friends extends PersistentState {
             String name = handler.player.getGameProfile().getName();
             if (friends.contacts.containsKey(id) && !name.equals(friends.names.get(id))) {
                 friends.names.put(id, name);
+                friends.directoryRevision++;
                 friends.markDirty();
             }
         });
@@ -77,9 +80,32 @@ final class Friends extends PersistentState {
         return list(a).contains(b) && list(b).contains(a);
     }
 
-    String relation(UUID viewer, UUID other) {
-        if (list(viewer).contains(other)) return "friend";
+    int count(UUID viewer) {
+        return list(viewer).size();
+    }
+
+    // Called once for all waiting rooms due this tick, after matchmaking and seat changes.
+    // Never retain player entities or connections in the saved friends state.
+    long refreshDirectory(MinecraftServer server) {
         long now = Util.getMeasuringTimeMs();
+        if (requests.values().removeIf(request -> request.expires <= now)) directoryRevision++;
+        var players = server.getPlayerManager().getPlayerList();
+        List<Presence> current = new ArrayList<>(players.size());
+        for (ServerPlayerEntity player : players) {
+            if (!player.isDisconnected()) {
+                current.add(new Presence(player.getUuid(), player.getGameProfile().getName(), Duels.available(player)));
+            }
+        }
+        if (!current.equals(online)) {
+            online = current;
+            directoryRevision++;
+        }
+        return directoryRevision;
+    }
+
+    String relation(UUID viewer, UUID other, long now) {
+        if (list(viewer).contains(other)) return "friend";
+        if (requests.isEmpty()) return "none";
         if (pending(other, viewer, now)) return "incoming";
         if (pending(viewer, other, now)) return "outgoing";
         return "none";
@@ -99,7 +125,6 @@ final class Friends extends PersistentState {
                 result.add(new Wire.Guest(names.get(id), Wire.GuestStatus.OFFLINE, "friend", id));
             }
         }
-        result.sort(Comparator.comparing(Wire.Guest::name, String.CASE_INSENSITIVE_ORDER));
         return result;
     }
 
@@ -110,6 +135,8 @@ final class Friends extends PersistentState {
         if (players.getPlayer(id) != sender || sender.isDisconnected()) return Text.translatable("shape_shifters_combat.friends.connection");
         ServerPlayerEntity other = players.getPlayer(target);
         if (other != null && other.isDisconnected()) other = null;
+        // A relationship action can change either player's page, including pending requests.
+        directoryRevision++;
         long now = Util.getMeasuringTimeMs();
         if (now >= nextCleanup) {
             requests.values().removeIf(p -> p.expires <= now);

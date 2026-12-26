@@ -83,6 +83,17 @@ public final class Catalog {
 
     public List<Form> recruits(int tier) { return pools.get(tier - 1); }
 
+    // Both sides read this edition in the same JSON order. An ordinal leaves room for the
+    // round and stars in the v2 target field even when the form ID fills all 128 characters.
+    public String dragTarget(int round, Piece piece) {
+        int index = 0;
+        for (Form form : forms.values()) {
+            if (form == piece.form()) return round + ":" + piece.stars() + ":" + index;
+            index++;
+        }
+        throw new IllegalArgumentException("Unknown dragged form " + piece.form().id);
+    }
+
     private static <T> Map<String, T> read(JsonObject data, String group, BiFunction<String, Definition, T> make) {
         Map<String, T> values = new LinkedHashMap<>();
         for (var entry : data.entrySet()) {

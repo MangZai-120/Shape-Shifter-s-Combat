@@ -59,16 +59,20 @@ final class SkillEffects {
     void update(List<Unit> units, List<Unit> last, float time) {
         missiles.clear();
         status = soulFire = false;
-        if (last.isEmpty()) {
+        boolean initial = last.isEmpty();
+        if (initial) {
             impacts.clear();
             recoveries.clear();
-            return;
+        } else {
+            impacts.removeIf(hit -> time - hit.start() > .40f);
+            recoveries.removeIf(heal -> time - heal.start() > .63f);
         }
-        impacts.removeIf(hit -> time - hit.start() > .40f);
-        recoveries.removeIf(heal -> time - heal.start() > .63f);
         for (Unit u : units) {
             soulFire |= u.ringTicks() > 0 || u.burnTicks() > 0;
-            status |= u.shield() > 0 || u.markedTicks() > 0 || u.stun() > 0 || u.tauntTicks() > 0 || u.id() >= last.size() || u.healing();
+            status |= u.shield() > 0 || u.markedTicks() > 0 || u.stun() > 0 || u.tauntTicks() > 0;
+            // Reopening the board or changing seats restores persistent effects only.
+            if (initial) continue;
+            status |= u.id() >= last.size() || u.healing();
             if (u.recovered() > 0 && u.hp() > 0) recoveries.add(new Recovery(u.id(), u.recovered(), time + CONTACT));
             if (u.aim() < 0 || u.healing()) continue;
             Form form = u.piece().form();
@@ -154,11 +158,11 @@ final class SkillEffects {
             }
             if (u.hp() > 0 && u.ringTicks() > elapsedTicks) {
                 circle(entry, light, x, .075f, z, RING, .065f, 0xb224e9ff);
-                if (progress < 1 && u.ringTicks() > Math.max(0, previous.ringTicks() - Board.STEP_TICKS)) {
+                if (!last.isEmpty() && progress < 1 && u.ringTicks() > Math.max(0, previous.ringTicks() - Board.STEP_TICKS)) {
                     circle(entry, light, x, .09f, z, .25f + progress * (RING - .25f), .11f, fade(0xb5ffff, progress));
                 }
             }
-            if (progress >= 1) continue;
+            if (last.isEmpty() || progress >= 1) continue;
             if (u.id() >= last.size() && form.summon()) {
                 int color = form.look == Form.Look.WOLF_PUP ? 0xffd582 : 0x96a4ff;
                 circle(entry, light, x, .055f, z, .48f + .34f * progress, .09f, fade(color, progress));

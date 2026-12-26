@@ -422,6 +422,8 @@
   "shape_shifters_combat.room.summary": "Speed %s   ·   Limit %s   ·   Buy %s",
   "shape_shifters_combat.watch.start": "Spectate",
   "shape_shifters_combat.watch.now": "Watching  %s",
-  "shape_shifters_combat.watch.hint": "Click any active player on the right to switch views.",
+  "shape_shifters_combat.watch.hint": "Click an active player on the right or press ← / → to switch views.",
+  "shape_shifters_combat.watch.deployed": "Deployed  %s",
+  "shape_shifters_combat.watch.place": "Your place  #%s",
   "shape_shifters_combat.lobby.changed": "Room rules changed. Ready up again."
 }

@@ -11,6 +11,7 @@ import net.minecraft.client.texture.ResourceTexture;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
 import software.bernie.geckolib.cache.object.GeoBone;
@@ -23,10 +24,11 @@ final class FormMesh {
     private final Part[] roots;
     private final GeoQuad[] faces, luminous;
     private final Identifier glow;
+    private final Quaternionf rotation = new Quaternionf();
 
     FormMesh(BakedGeoModel model, ResourceManager resources, Identifier glow) {
         var quads = new ArrayList<GeoQuad>();
-        roots = parts(model.topLevelBones(), quads, new MatrixStack());
+        roots = parts(model.topLevelBones(), quads, new ArrayList<>(), 0);
         faces = quads.toArray(GeoQuad[]::new);
         this.glow = glow;
         luminous = glow == null ? faces : luminousFaces(resources);
@@ -75,14 +77,21 @@ final class FormMesh {
         return false;
     }
 
-    private static Part[] parts(List<GeoBone> bones, List<GeoQuad> faces, MatrixStack local) {
-        Part[] result = new Part[bones.size()];
-        for (int i = 0; i < result.length; i++) result[i] = new Part(bones.get(i), faces, local);
-        return result;
+    private static Part[] parts(List<GeoBone> bones, List<GeoQuad> faces, List<MatrixStack> levels, int depth) {
+        if (bones.isEmpty()) return Part.EMPTY;
+        // Depth-first traversal finishes each sibling before the next one needs its matrices.
+        if (depth == levels.size()) levels.add(new MatrixStack());
+        var result = new ArrayList<Part>(bones.size());
+        for (GeoBone bone : bones) {
+            Part part = new Part(bone, faces, levels, depth);
+            if (part.corners.length > 0 || part.children.length > 0) result.add(part);
+        }
+        return result.toArray(Part[]::new);
     }
 
     void pose(MatrixStack matrices) {
-        for (Part root : roots) root.pose(matrices);
+        var parent = matrices.peek();
+        for (Part root : roots) root.pose(parent, rotation);
     }
 
     void measure(Vector3f min, Vector3f max) {
@@ -112,12 +121,15 @@ final class FormMesh {
     }
 
     private static final class Part {
+        private static final Part[] EMPTY = new Part[0];
         private final GeoBone bone;
+        private final MatrixStack local;
         private final Part[] children;
         private final Point[] corners, normals;
 
-        Part(GeoBone bone, List<GeoQuad> faces, MatrixStack local) {
+        Part(GeoBone bone, List<GeoQuad> faces, List<MatrixStack> levels, int depth) {
             this.bone = bone;
+            local = levels.get(depth);
             var points = new HashMap<Vector3f, Point>();
             var directions = new HashMap<Vector3f, Point>();
             // Cube pivots and rotations are fixed in bone space, even on animated bones.
@@ -150,19 +162,24 @@ final class FormMesh {
             }
             corners = points.values().toArray(Point[]::new);
             normals = directions.values().toArray(Point[]::new);
-            children = parts(bone.getChildBones(), faces, local);
+            children = parts(bone.getChildBones(), faces, levels, depth + 1);
         }
 
-        void pose(MatrixStack matrices) {
-            matrices.push();
-            RenderUtils.prepMatrixForBone(matrices, bone);
-            var entry = matrices.peek();
-            var positions = entry.getPositionMatrix();
-            var directions = entry.getNormalMatrix();
+        void pose(MatrixStack.Entry parent, Quaternionf rotation) {
+            var entry = local.peek();
+            var positions = entry.getPositionMatrix().set(parent.getPositionMatrix());
+            var directions = entry.getNormalMatrix().set(parent.getNormalMatrix());
+            // Match GeckoLib's prepMatrixForBone order, reusing the quaternion for each axis.
+            RenderUtils.translateMatrixToBone(local, bone);
+            RenderUtils.translateToPivotPoint(local, bone);
+            if (bone.getRotZ() != 0) local.multiply(rotation.rotationZ(bone.getRotZ()));
+            if (bone.getRotY() != 0) local.multiply(rotation.rotationY(bone.getRotY()));
+            if (bone.getRotX() != 0) local.multiply(rotation.rotationX(bone.getRotX()));
+            RenderUtils.scaleMatrixForBone(local, bone);
+            RenderUtils.translateAwayFromPivotPoint(local, bone);
             for (Point p : corners) positions.transformPosition(p.local, p.posed);
             for (Point n : normals) directions.transform(n.local, n.posed);
-            for (Part child : children) child.pose(matrices);
-            matrices.pop();
+            for (Part child : children) child.pose(entry, rotation);
         }
 
         void measure(Vector3f min, Vector3f max) {

@@ -26,7 +26,7 @@ final class BlockbenchMotion {
     private final GeoBone[] joints;
     private final Clip idle, walk, strike, cast;
     private final boolean orcafis;
-    private final float[] pose, sample;
+    private final float[] pose, sample, neutral;
 
     BlockbenchMotion(Form form, ResourceManager resources, Identifier animations, Map<String, GeoBone> bones) {
         JsonObject clips = FileLoader.loadFile(animations, resources).getAsJsonObject("animations");
@@ -44,6 +44,8 @@ final class BlockbenchMotion {
         });
         pose = new float[joints.length * STRIDE];
         sample = new float[pose.length];
+        neutral = new float[pose.length];
+        for (int i = 0; i < neutral.length; i += STRIDE) Arrays.fill(neutral, i + 6, i + STRIDE, 1);
     }
 
     void apply(float seconds, float stride, float moving, float attack, boolean skill) {
@@ -97,7 +99,7 @@ final class BlockbenchMotion {
         }
     }
 
-    private static final class Clip {
+    private final class Clip {
         // Never modify GeckoLib's global animation clock while rendering the board.
         private final Variable clock = new Variable("query.anim_time", 0);
         private final List<Track> tracks = new ArrayList<>();
@@ -129,10 +131,7 @@ final class BlockbenchMotion {
         void sample(float seconds, float[] output) {
             float time = loop ? Math.max(0, seconds) % length : MathHelper.clamp(seconds, 0, length);
             clock.set(time);
-            for (int i = 0; i < output.length; i += STRIDE) {
-                Arrays.fill(output, i, i + 6, 0);
-                Arrays.fill(output, i + 6, i + STRIDE, 1);
-            }
+            System.arraycopy(neutral, 0, output, 0, output.length);
             for (int i = 0; i < tracks.size(); i++) tracks.get(i).sample(time, loop, output);
         }
     }

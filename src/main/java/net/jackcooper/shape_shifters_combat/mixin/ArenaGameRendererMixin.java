@@ -45,13 +45,8 @@ abstract class ArenaGameRendererMixin {
         if (ArenaScene.rendering()) cir.setReturnValue(ArenaScene.fov());
     }
 
-    @Inject(method = {"bobView", "tiltViewWhenHurt"}, at = @At("HEAD"), cancellable = true)
-    private void shape_shifters_combat$steadyView(MatrixStack matrices, float delta, CallbackInfo ci) {
-        if (ArenaScene.rendering()) ci.cancel();
-    }
-
-    @Inject(method = "renderHand", at = @At("HEAD"), cancellable = true)
-    private void shape_shifters_combat$hideHand(MatrixStack matrices, Camera camera, float delta, CallbackInfo ci) {
+    @Inject(method = {"bobView", "tiltViewWhenHurt", "renderHand"}, at = @At("HEAD"), cancellable = true)
+    private void shape_shifters_combat$hideFirstPersonEffects(CallbackInfo ci) {
         if (ArenaScene.rendering()) ci.cancel();
     }
 }

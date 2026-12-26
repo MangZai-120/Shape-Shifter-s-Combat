@@ -86,6 +86,7 @@ final class TableScreen extends Screen {
     private Guest removeFriend;
     private List<Unit> previous = List.of();
     private long step, fightStarted;
+    private long frameTime = Long.MIN_VALUE;
     private int mouseX, mouseY;
     private Grab grab;
     private boolean shop, help, exiting, moved, drafting;
@@ -104,6 +105,7 @@ final class TableScreen extends Screen {
     }
 
     void update(Wire.State state, Catalog catalog) {
+        frameTime = Long.MIN_VALUE;
         if (this.catalog != catalog) {
             this.catalog = catalog;
             bondPage = 0;
@@ -112,6 +114,7 @@ final class TableScreen extends Screen {
         View next = state.game();
         long now = Util.getMeasuringTimeMs();
         boolean changedView = next != null && (game == null || game.watching() != next.watching());
+        boolean unitsChanged = next != null && (changedView || !game.units().equals(next.units()));
         if (next == null || changedView || next.round() != game.round()) {
             court.selectedBond = null;
             rivalPage = 0;
@@ -123,13 +126,15 @@ final class TableScreen extends Screen {
             removeFriend = null;
             if (changedView) {
                 audio.clear();
+                court.upgrades.clear();
+                controls.clear();
                 panels.invalidate();
                 step = 0;
                 shop = false;
             }
             if (game == null) WorldFormVoices.stopPlaying();
             for (int i = 0; i < offers.length; i++) {
-                Form form = next.shop()[i];
+                Form form = next.spectating() ? null : next.shop()[i];
                 if (form == null) offers[i] = null;
                 else if (offers[i] == null || offers[i].form() != form) offers[i] = new Piece(form, 1);
             }
@@ -142,23 +147,23 @@ final class TableScreen extends Screen {
                 grab = null;
                 shop = shop && next.phase() == Phase.FIGHT && next.seats().get(next.me()).rank() == 0;
                 help = exiting = false;
-                drafting = !next.offers().isEmpty();
+                drafting = !next.spectating() && !next.offers().isEmpty();
                 previous = List.of();
-                if (next.phase() == Phase.FIGHT) fightStarted = now;
+                if (next.phase() == Phase.FIGHT) fightStarted = step = now;
                 else if (next.phase() == Phase.PLAN) fightStarted = 0;
-                if (client != null && next.phase() != Phase.FIGHT) sound(1.35f);
+                if (client != null && !next.spectating() && next.phase() != Phase.FIGHT) sound(1.35f);
             }
             if (next.offers().isEmpty() && drafting) {
                 drafting = false;
                 if (next.phase() == Phase.PLAN && next.round() == 1 && next.units().isEmpty()) shop = true;
             }
-            if (!changedView && game.phase() == Phase.FIGHT && !game.units().equals(next.units())) {
+            if (!changedView && game.phase() == Phase.FIGHT && unitsChanged) {
                 previous = game.units();
                 step = now;
                 if (client != null) audio.onStep(next.units(), step, next.stepTicks());
             }
         }
-        boolean refreshCourt = next != null && (changedView || game.phase() != next.phase() || !game.units().equals(next.units()));
+        boolean refreshCourt = next != null && (unitsChanged || game.phase() != next.phase());
         game = next;
         if (refreshCourt) court.update(next, previous, animationTime(now));
         lobby = state.lobby();
@@ -173,8 +178,8 @@ final class TableScreen extends Screen {
         if (game == null) return;
         int stars = 0;
         for (Wire.Promotion event : events) {
-            court.upgrades.add(event, game.me());
-            if (event.seat() == game.me()) stars = Math.max(stars, event.piece().stars());
+            court.upgrades.add(event, game);
+            if (!game.spectating() && event.seat() == game.me()) stars = Math.max(stars, event.piece().stars());
         }
         if (stars > 0) {
             client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.ENTITY_PLAYER_LEVELUP,
@@ -211,6 +216,7 @@ final class TableScreen extends Screen {
     }
 
     @Override protected void init() {
+        frameTime = Long.MIN_VALUE;
         panels.invalidate();
         grab = null;
     }
@@ -221,6 +227,15 @@ final class TableScreen extends Screen {
     }
 
     private int draggedSlot() { return grab != null && moved ? grab.slot() : -1; }
+
+    // Iris may render shadows before the camera. The HUD follows both world passes.
+    void beginFrame() {
+        frameTime = Util.getMeasuringTimeMs();
+    }
+
+    private long frameTime() {
+        return frameTime == Long.MIN_VALUE ? Util.getMeasuringTimeMs() : frameTime;
+    }
 
     // A movement step in the original clips lasts 0.30 seconds. Slow their clocks together
     // while leaving the shop, lobby and planning animations at normal speed.
@@ -244,8 +259,8 @@ final class TableScreen extends Screen {
             int cell = placementCell(hoveredCell(x, y, Board.SIZE));
             Court.drawGrid(m, buffers, cell, previewRange(cell), fighting() ? game.nextBoard() : 0);
         }
-        long now = Util.getMeasuringTimeMs();
-        court.renderWorld(m, buffers, game, previous, progress(now), animationTime(now), draggedSlot());
+        long now = frameTime();
+        court.renderWorld(m, buffers, game, previous, progress(now), animationTime(now), draggedSlot(), now);
     }
 
     @Override public void render(DrawContext ctx, int mx, int my, float delta) {
@@ -272,9 +287,11 @@ final class TableScreen extends Screen {
         hoveredCard = null;
         hoveredBond = null;
         hoveredRival = null;
-        time = (Util.getMeasuringTimeMs() - origin) * .001f;
+        long now = frameTime();
+        frameTime = Long.MIN_VALUE;
+        time = (now - origin) * .001f;
         if (lobby != null) drawLobby(ctx);
-        else if (game != null) drawGame(ctx);
+        else if (game != null) drawGame(ctx, now);
         m.translate(0, 0, POPUP_Z);
         if (help || exiting) {
             controls.clear();
@@ -649,15 +666,14 @@ final class TableScreen extends Screen {
 
     // Keep floating labels separate from the cached interface and the unit bar atlas.
     @SuppressWarnings("deprecation")
-    private void drawGame(DrawContext c) {
+    private void drawGame(DrawContext c, long now) {
         Seat self = game.seats().get(game.me());
-        boolean plan = game.phase() == Phase.PLAN && self.rank() == 0;
+        boolean plan = canPlan();
         boolean active = plan && !self.ready();
-        long now = Util.getMeasuringTimeMs();
         float progress = progress(now);
         int hover = hoveredCell(mouseX, mouseY, Board.SIZE);
         int range = previewRange(placementCell(hover));
-        c.draw(() -> court.drawLabels(c, game, previous, progress, draggedSlot(), animationTime(now)));
+        c.draw(() -> court.drawLabels(c, game, previous, progress, draggedSlot(), animationTime(now), now));
         if (!drafting && grab == null && !overShop(mouseX, mouseY)) {
             for (Unit u : game.units()) {
                 if (u.cell() != hover || u.hp() <= 0) continue;
@@ -702,18 +718,19 @@ final class TableScreen extends Screen {
         centerFit(c, stage, 550, 20, 100, 1.78f,
                 active && game.seconds() <= 5 ? 0xff987d : 0xffeb76);
         button(c, 14, 14, 97, 38, Items.BOOK, I18n.translate("shape_shifters_combat.hud.rules"), SURFACE, () -> help = true);
-        if (!game.spectating())
+        if (!game.spectating()) {
             button(c, 115, 14, 93, 38, Items.OAK_DOOR, tr("hud.leave"), SURFACE, () -> exiting = true);
-        if (plan && !game.offers().isEmpty()) {
-            button(c, 215, 14, 120, 38, Items.BOOKSHELF, I18n.translate("shape_shifters_combat.hud.perk"), GOLD, this::openDraft);
-        }
-        for (int i = 0; i < game.cards().size(); i++) {
-            int x = 745 + i * 32;
-            Card card = game.cards().get(i);
-            boolean hot = over(x, 14, 31, 31);
-            Vanilla.slot(c, x, 14, 31, 31, hot ? 0xb79649 : 0x4a4245);
-            Vanilla.item(c, cardIcon(card), x + 3, 17, 25);
-            if (hot) hoveredCard = card;
+            if (plan && !game.offers().isEmpty()) {
+                button(c, 215, 14, 120, 38, Items.BOOKSHELF, I18n.translate("shape_shifters_combat.hud.perk"), GOLD, this::openDraft);
+            }
+            for (int i = 0; i < game.cards().size(); i++) {
+                int x = 745 + i * 32;
+                Card card = game.cards().get(i);
+                boolean hot = over(x, 14, 31, 31);
+                Vanilla.slot(c, x, 14, 31, 31, hot ? 0xb79649 : 0x4a4245);
+                Vanilla.item(c, cardIcon(card), x + 3, 17, 25);
+                if (hot) hoveredCard = card;
+            }
         }
         if (range > 0 && !shop) {
             c.fill(440, 65, 640, 94, 0xdb13242e);
@@ -777,6 +794,18 @@ final class TableScreen extends Screen {
         fit(c, tr("watch.now", seatName(game.seats().get(game.watching()))), 123, 512, 636, 2.3f, INK);
         fit(c, tr("watch.hint"), 123, 551, 636, 1.73f, MUTED);
         button(c, 819, 514, 214, 50, Items.OAK_DOOR, tr("hud.return"), MINT, () -> send("hall"));
+    }
+
+    private void switchSpectator(int direction) {
+        int current = seatOrder.indexOf(game.watching());
+        if (current < 0) return;
+        for (int i = 1; i < seatOrder.size(); i++) {
+            int seat = seatOrder.get(Math.floorMod(current + i * direction, seatOrder.size()));
+            if (game.seats().get(seat).rank() == 0) {
+                send("watch", seat, 0, "");
+                return;
+            }
+        }
     }
 
     private void ready() {
@@ -958,16 +987,17 @@ final class TableScreen extends Screen {
         } else bonds(c);
         int deployed = 0;
         for (int i = 0; i < Board.HOME; i++) if (game.slots()[i] != null) deployed++;
-        int level = game.seats().get(game.perspective()).level();
         panel(c, 14, 406, 194, 66);
         Vanilla.item(c, Items.IRON_CHESTPLATE, 30, 415, 23);
-        left(c, I18n.translate("shape_shifters_combat.hud.units", deployed, level), 64, 420, 1.69f, INK);
         if (game.spectating()) {
-            Vanilla.item(c, Items.EXPERIENCE_BOTTLE, 30, 439, 24);
-            left(c, tr("hud.level", level), 64, 444, 1.69f, INK);
+            fit(c, tr("watch.deployed", deployed), 64, 420, 130, 1.69f, INK);
+            Vanilla.item(c, Items.GOLDEN_HELMET, 30, 439, 24);
+            fit(c, tr("watch.place", game.seats().get(game.me()).rank()), 64, 444, 130, 1.69f, GOLD);
             panel(c, 12, 481, W - 24, 122);
             return;
         }
+        int level = game.seats().get(game.me()).level();
+        left(c, I18n.translate("shape_shifters_combat.hud.units", deployed, level), 64, 420, 1.69f, INK);
         Vanilla.item(c, Items.GOLD_INGOT, 30, 439, 24);
         if (game.seats().get(game.me()).rank() == 0) {
             int interest = catalog.rules.interest(game.coins(), game.round() + 1, game.cards());
@@ -1257,7 +1287,8 @@ final class TableScreen extends Screen {
             if (bond.includes(f)) missing.add(f);
         }
         // Scan the board first, so a duplicate in reserve never counts toward the next tier.
-        for (int i = 0; i < game.slots().length; i++) {
+        int slots = game.spectating() ? Board.HOME : game.slots().length;
+        for (int i = 0; i < slots; i++) {
             Piece p = game.slots()[i];
             if (p != null && missing.remove(p.form())) (i < Board.HOME ? field : bench).add(p.form());
         }
@@ -1265,8 +1296,8 @@ final class TableScreen extends Screen {
         int next = bond.next(count);
         String progress = next == 0 ? I18n.translate("shape_shifters_combat.bond.highest") : I18n.translate("shape_shifters_combat.bond.need", next - count, next);
         List<String> deployed = bondLines(field);
-        List<String> reserved = bondLines(bench);
-        List<String> absent = bondLines(missing);
+        List<String> reserved = game.spectating() ? List.of() : bondLines(bench);
+        List<String> absent = game.spectating() ? List.of() : bondLines(missing);
         int room = Math.max(1, 15 - deployed.size() - reserved.size());
         if (absent.size() > room) {
             absent = new ArrayList<>(absent.subList(0, room));
@@ -1282,6 +1313,7 @@ final class TableScreen extends Screen {
         fit(c, I18n.translate("shape_shifters_combat.bond.hint", bond.thresholds), x + 15, y + 69, 388, 1.4f, 0xc0b9c6);
         c.fill(x + 15, y + 91, x + 403, y + 92, 0xff594866);
         int line = bondGroup(c, x, y + 103, I18n.translate("shape_shifters_combat.bond.field"), deployed, 0x9dff8c);
+        if (game.spectating()) return;
         line = bondGroup(c, x, line, I18n.translate("shape_shifters_combat.bond.bench"), reserved, 0x88dfff);
         bondGroup(c, x, line, I18n.translate("shape_shifters_combat.bond.missing"), absent, 0xffb1a5);
     }
@@ -1441,13 +1473,16 @@ final class TableScreen extends Screen {
         return canEdit() || slot >= Board.HOME && fighting() && canShop();
     }
 
+    private boolean canPlan() {
+        return game != null && !game.spectating() && game.phase() == Phase.PLAN && game.seats().get(game.me()).rank() == 0;
+    }
+
     private boolean canEdit() {
-        return game != null && game.phase() == Phase.PLAN && game.seats().get(game.me()).rank() == 0
-                && !game.seats().get(game.me()).ready();
+        return canPlan() && !game.seats().get(game.me()).ready();
     }
 
     private boolean canShop() {
-        return canEdit() || fighting() && game.seats().get(game.me()).rank() == 0;
+        return canEdit() || fighting() && !game.spectating() && game.seats().get(game.me()).rank() == 0;
     }
 
     private boolean canSearch() {
@@ -1551,7 +1586,7 @@ final class TableScreen extends Screen {
             send("sell", held.slot(), held.piece().stars(), held.piece().form().id);
             sound(.9f);
         } else if (to >= 0 && to != held.slot() && (!fighting() || to < Board.HOME)) {
-            send(fighting() ? "reserve" : "move", held.slot(), to, "");
+            send(fighting() ? "reserve" : "move", held.slot(), to, catalog.dragTarget(game.round(), held.piece()));
             sound(1.2f);
         }
         return true;
@@ -1600,6 +1635,10 @@ final class TableScreen extends Screen {
             return true;
         }
         if (help || exiting) return true;
+        if (game != null && game.spectating() && (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT)) {
+            switchSpectator(key == GLFW.GLFW_KEY_LEFT ? -1 : 1);
+            return true;
+        }
         if (drafting && key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_3) {
             int index = key - GLFW.GLFW_KEY_1;
             if (index < game.offers().size()) pick(game.round(), game.offers().get(index));
@@ -1611,8 +1650,7 @@ final class TableScreen extends Screen {
             shop = !shop;
             return true;
         }
-        if (game != null && game.phase() == Phase.PLAN && game.seats().get(game.me()).rank() == 0
-                && key == GLFW.GLFW_KEY_SPACE) {
+        if (canPlan() && key == GLFW.GLFW_KEY_SPACE) {
             ready();
             return true;
         }

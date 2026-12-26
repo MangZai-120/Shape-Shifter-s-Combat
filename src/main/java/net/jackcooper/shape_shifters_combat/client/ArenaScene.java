@@ -30,6 +30,7 @@ public final class ArenaScene {
         if (!active()) return;
         var mc = MinecraftClient.getInstance();
         screen = (TableScreen) mc.currentScreen;
+        screen.beginFrame();
         // Keep the camera above the build limit. The offset puts the playing area above the bench.
         origin = new Vec3d(mc.player.getBlockX() + .5, mc.world.getTopY() + 48, mc.player.getBlockZ() + .5);
         camera = origin.add(0, UNIT * (Garden.SIN * DISTANCE - Garden.COS * Garden.OFFSET),

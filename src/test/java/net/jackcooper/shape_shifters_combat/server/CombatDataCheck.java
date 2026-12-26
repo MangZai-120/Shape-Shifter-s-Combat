@@ -216,6 +216,35 @@ public final class CombatDataCheck {
         };
     }
 
+    private static void lethalRetaliation() {
+        var builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/skills/taunt.json"), """
+                {"effects":[{"on":"hurt","actions":[{"op":"damage","target":"enemy","amount":1000}]}]}
+                """);
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/forms/orcafis.json"), "{\"attack\":20}");
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/skills/mend.json"), """
+                {"effects":[{"on":"passive","actions":[{"op":"song_percent","amount":40}]}]}
+                """);
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/skills/ripple.json"), """
+                {"effects":[{"on":"passive","actions":[{"op":"charge","amount":2}]}]}
+                """);
+        Catalog book = builder.build();
+        // The ranged attacker acts first. The melee defender can only kill it this step by retaliating.
+        for (String name : List.of("allay", "aling")) {
+            Squad near = team(book, "near"), far = team(book, "far");
+            near.slots[15] = new Piece(book.forms.get(MOD + name), 1);
+            far.slots[15] = new Piece(book.forms.get(MOD + "orcafis"), 1);
+            var fight = new Battle(new Squad[]{near, far}, 0, 1, false);
+            fight.step(fixedOrder());
+            var units = fight.view(0);
+            Wire.Unit attacker = units.get(0), defender = units.get(1);
+            check(attacker.skill() == name.equals("aling") && defender.hp() == defender.max() - near.slots[15].power()
+                    && defender.aim() < 0, "opening hit triggers retaliation before defender acts for " + name);
+            check(attacker.hp() == 0 && attacker.recovered() == 0 && fight.done() && fight.winner() == 1,
+                    "no surviving ally to heal after lethal retaliation for " + name);
+        }
+    }
+
     private static void deer() {
         Catalog book = Catalog.bundled();
         Random order = fixedOrder();
@@ -511,13 +540,25 @@ public final class CombatDataCheck {
                         "duplicate forms count once, inactive bonds hidden");
             } else check(active.size() == 1 && active.get(tide) == 2, "counts relative to viewer");
         }
+        UUID planner = ids.get(1);
+        var opening = game.view(planner);
+        check(game.command(planner, new Wire.Command(planner, "buy", 2, 0, opening.shop()[2].id)), "buy during battle");
+        Piece reserve = game.view(planner).slots()[Board.HOME];
+        check(reserve != null && !game.command(planner, new Wire.Command(planner, "reserve", Board.HOME, 10,
+                book.dragTarget(2, reserve))), "reject a stale reservation");
+        check(game.command(planner, new Wire.Command(planner, "reserve", Board.HOME, 10,
+                book.dragTarget(1, reserve))) && game.view(planner).slots()[10] == null, "reserve for next round only");
         for (int i = 0; i < 65 && game.view(ids.get(0)).phase() == Wire.Phase.FIGHT; i++) game.tick();
         check(game.view(ids.get(0)).phase() == Wire.Phase.RESULT && !game.view(ids.get(0)).opponentBonds().isEmpty(),
                 "show starting bonds through results");
+        check(game.view(planner).slots()[10] == null && Bond.count(game.view(planner).slots()).get(tide) == 2,
+                "settlement keeps the same lineup for both players");
         game.tick();
         game.tick();
         check(game.view(ids.get(0)).phase() == Wire.Phase.PLAN && game.view(ids.get(0)).opponentBonds().isEmpty(),
                 "new preparation clears opponent tiers");
+        check(game.view(planner).slots()[10] == reserve && Bond.count(game.view(planner).slots()).get(tide) == 3,
+                "apply the reservation to the new planning preview");
     }
 
     private static void spectators() {
@@ -532,8 +573,11 @@ public final class CombatDataCheck {
         check(!game.finished() && game.view(person).seats().get(0).rank() > 1, "last human may watch bots");
         check(game.command(person, watch), "start spectating");
         var view = game.view(person);
-        check(view.me() == 0 && view.watching() > 0 && view.offers().isEmpty() && view.coins() == 0,
-                "private economy hidden");
+        check(view.me() == 0 && view.watching() > 0 && view.offers().isEmpty() && view.cards().isEmpty()
+                && view.coins() == 0 && view.xp() == 0 && view.freeRolls() == 0 && !view.lock()
+                && view.saleBonus() == 0 && view.nextBoard() == 0, "private economy and cards hidden");
+        check(view.seats().stream().allMatch(seat -> seat.level() == 0 && !seat.ready())
+                && view.seats().get(view.me()).rank() > 1, "spectators only see public standings");
         for (var offer : view.shop()) check(offer == null, "private shop hidden");
         for (int i = Board.HOME; i < view.slots().length; i++) check(view.slots()[i] == null, "private bench hidden");
         check(!game.command(person, new Wire.Command(person,"buy",0,0,FOX)), "spectator cannot trade");
@@ -551,6 +595,66 @@ public final class CombatDataCheck {
                 "spectators reach a single champion");
     }
 
+    private static void commandUpdates() {
+        var builder = new Catalog.Builder();
+        builder.apply(new Identifier(MOD + "shape_shifters_combat/rules.json"),
+                "{\"life\":1,\"first_plan_seconds\":1,\"result_ticks\":1,\"draft_rounds\":[]}");
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < 8; i++) ids.add(new UUID(9, i));
+        Match game = new Match(ids.stream().map(UUID::toString).toList(), ids, builder.build(), new Random(83));
+        UUID actor = ids.get(0);
+        int rival = game.view(actor).opponent();
+        UUID observer = ids.get(rival);
+        // Give exactly one side of each pairing a piece, leaving four observers after round one.
+        for (UUID id : ids) {
+            Wire.View view = game.view(id);
+            if (view.me() < view.opponent()) game.command(id, new Wire.Command(id, "buy", 0, 0, view.shop()[0].id));
+        }
+        for (int i = 0; i < 21; i++) game.tick();
+        check(game.view(actor).phase() == Wire.Phase.PLAN && game.command(observer,
+                new Wire.Command(observer, "watch", 0, 0, "")), "watch a human during planning");
+        var deployed = game.view(actor).units();
+        var shared = game.standings();
+        check(game.view(actor, shared).seats() != game.view(observer, shared).seats()
+                && game.view(actor, shared).seats() == game.view(actor, shared).seats(),
+                "a broadcast shares standings only within the same visibility scope");
+        game.command(actor, new Wire.Command(actor, "buy", 0, 0, game.view(actor).shop()[0].id));
+        check(game.pendingViews.isEmpty() && game.view(actor).slots()[Board.HOME] != null
+                && game.view(observer).slots()[Board.HOME] == null, "bench purchase stays private");
+        check(game.view(actor).units() == deployed, "bench purchase reuses deployed preview");
+        Piece piece = game.view(actor).slots()[0];
+        Catalog remote = Catalog.decode(game.catalog.encoded);
+        Piece seen = new Piece(remote.forms.get(piece.form().id), piece.stars());
+        game.command(actor, new Wire.Command(actor, "move", 0, 1, remote.dragTarget(1, seen)));
+        game.command(actor, new Wire.Command(actor, "move", 0, 1, remote.dragTarget(2, new Piece(seen.form(), 2))));
+        check(game.view(actor).slots()[0] == piece, "ignore a drag from another round or star level");
+        game.command(actor, new Wire.Command(actor, "move", 0, 1, remote.dragTarget(2, seen)));
+        check(game.view(actor).slots()[1] == piece, "client and server agree on the drag target");
+        game.command(actor, new Wire.Command(actor, "move", 1, 2, ""));
+        check(!game.tick() && game.pendingViews.cardinality() == 1 && game.pendingViews.get(rival)
+                && game.view(observer).units().get(0).cell() == 2, "coalesce moves for the watcher before the next clock update");
+        var visible = new Wire.Promotion(0, piece, 2);
+        game.promotions.addAll(List.of(visible, new Wire.Promotion(0, piece, Board.HOME),
+                new Wire.Promotion(0, piece, -1), new Wire.Promotion(0, piece, 1), new Wire.Promotion(7, piece, 2)));
+        check(game.promotionsFor(rival).equals(List.of(visible)), "only show the watched board's current promotion");
+        game.promotions.clear();
+        game.pendingViews.clear();
+        game.command(actor, new Wire.Command(actor, "level", 0, 0, ""));
+        check(game.pendingViews.isEmpty(), "partial XP stays private");
+        game.command(actor, new Wire.Command(actor, "level", 0, 0, ""));
+        check(game.pendingViews.cardinality() == 6 && !game.pendingViews.get(0) && !game.pendingViews.get(rival)
+                && game.view(actor).seats().get(0).level() == 4 && game.view(observer).seats().get(0).level() == 0,
+                "level updates exclude spectators");
+        game.pendingViews.clear();
+        game.command(actor, new Wire.Command(actor, "ready", 0, 0, ""));
+        check(game.pendingViews.cardinality() == 6 && !game.pendingViews.get(0) && !game.pendingViews.get(rival)
+                && game.view(actor).seats().get(0).ready() && !game.view(observer).seats().get(0).ready(),
+                "readiness updates exclude spectators");
+        game.pendingViews.set(rival);
+        game.takeOver(observer);
+        check(!game.pendingViews.get(rival), "discard updates on disconnect");
+    }
+
     public static void main(String[] args) throws IOException {
         check(language("en_us").keySet().equals(language("zh_cn").keySet()), "English and Chinese translation keys");
         defaults();
@@ -562,6 +666,8 @@ public final class CombatDataCheck {
         matchmaking();
         visibleBonds();
         spectators();
+        commandUpdates();
+        lethalRetaliation();
         deer();
         crowdedFront();
         summonsKeepFighting();

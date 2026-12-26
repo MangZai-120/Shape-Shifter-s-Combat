@@ -422,6 +422,8 @@
   "shape_shifters_combat.room.summary": "战斗 %s   ·   时限 %s   ·   购买 %s",
   "shape_shifters_combat.watch.start": "观战",
   "shape_shifters_combat.watch.now": "正在观战  %s",
-  "shape_shifters_combat.watch.hint": "点右侧任一存活棋手切换视角。",
+  "shape_shifters_combat.watch.hint": "点击右侧存活棋手，或按 ← / → 切换视角。",
+  "shape_shifters_combat.watch.deployed": "上阵  %s",
+  "shape_shifters_combat.watch.place": "我的名次  第 %s 名",
   "shape_shifters_combat.lobby.changed": "房规已更改，请重新准备。"
 }

@@ -113,8 +113,7 @@ final class CombatModels {
         var resources = MinecraftClient.getInstance().getResourceManager();
         assets = FormAssets.load(resources, form);
         if (resources.getResource(assets.texture()).isEmpty()) throw new IllegalStateException("Missing " + assets.texture());
-        // GeckoLib's global baked model belongs to the real players. Use a private mutable rig
-        // for the board, and restore the bind pose before drawing each copy of the form.
+        // GeckoLib's global baked model belongs to the real players. Keep a private rig for the board.
         var tree = GeometryTree.fromModel(FileLoader.loadModelFile(assets.model(), resources));
         var model = BakedModelFactory.getForNamespace(assets.model().getNamespace()).constructGeoModel(tree);
         model.topLevelBones().forEach(this::index);
@@ -139,19 +138,25 @@ final class CombatModels {
 
     private void index(GeoBone bone) {
         bone.saveInitialSnapshot();
+        bone.resetStateChanges();
         bones.put(bone.getName(), bone);
         bone.getChildBones().forEach(this::index);
     }
 
     private void pose(MatrixStack m, float time, float stride, float moving, float strike, boolean skill, float hurt) {
+        // Blockbench writes all nine channels of every animated joint, including absent tracks.
+        if (blockbench != null) {
+            blockbench.apply(time, stride, moving, strike, skill);
+            return;
+        }
+        // PlayerAnimator also applies additive motion. Restore only channels it has touched.
         for (GeoBone bone : bones.values()) {
             var rest = bone.getInitialSnapshot();
-            bone.updateRotation(rest.getRotX(), rest.getRotY(), rest.getRotZ());
-            bone.updatePosition(rest.getOffsetX(), rest.getOffsetY(), rest.getOffsetZ());
-            bone.updateScale(rest.getScaleX(), rest.getScaleY(), rest.getScaleZ());
+            if (bone.hasRotationChanged()) bone.updateRotation(rest.getRotX(), rest.getRotY(), rest.getRotZ());
+            if (bone.hasPositionChanged()) bone.updatePosition(rest.getOffsetX(), rest.getOffsetY(), rest.getOffsetZ());
+            if (bone.hasScaleChanged()) bone.updateScale(rest.getScaleX(), rest.getScaleY(), rest.getScaleZ());
         }
-        if (blockbench != null) blockbench.apply(time, stride, moving, strike, skill);
-        else motion.apply(m, time, stride, moving, strike, skill, hurt);
+        motion.apply(m, time, stride, moving, strike, skill, hurt);
     }
 
     // Allay forms use the player's head and arms underneath their animated geo parts.

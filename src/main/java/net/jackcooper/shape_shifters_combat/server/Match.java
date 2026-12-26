@@ -2,6 +2,7 @@ package net.jackcooper.shape_shifters_combat.server;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -30,6 +31,8 @@ final class Match {
     private final Squad[] seats = new Squad[8];
     private final Map<UUID, Integer> humans = new HashMap<>();
     final List<Promotion> promotions = new ArrayList<>();
+    // Other seats whose last snapshot was superseded by a command this tick.
+    final BitSet pendingViews = new BitSet(seats.length);
     private final List<Battle> battles = new ArrayList<>();
     private final Battle[] current = new Battle[8];
     private final Piece[][] lineups = new Piece[8][Board.HOME];
@@ -107,7 +110,9 @@ final class Match {
         switch (phase) {
             case PLAN -> {
                 // Align countdown updates with this round, even when it started between world seconds.
-                if (ticks > 0 && Arrays.stream(seats).anyMatch(s -> s.rank == 0 && !s.ready)) return ticks % 20 == 0;
+                if (ticks > 0) {
+                    for (Squad seat : seats) if (seat.rank == 0 && !seat.ready) return ticks % 20 == 0;
+                }
                 for (int i = 0; i < seats.length; i++) {
                     if (seats[i].rank != 0) continue;
                     seats[i].finishPlanning();
@@ -205,16 +210,35 @@ final class Match {
             watching[index] = target;
             return true;
         }
-        if (seats[index].rank != 0) return false;
-        if (phase == Phase.FIGHT) return seats[index].trade(cmd);
-        if (phase != Phase.PLAN) return false;
-        seats[index].act(cmd, round);
+        Squad squad = seats[index];
+        if (squad.rank != 0 || phase != Phase.PLAN && phase != Phase.FIGHT) return false;
+        boolean ready = squad.ready;
+        int level = squad.level;
+        if (phase == Phase.FIGHT) {
+            // Trades cannot change the lineup currently being watched.
+            if (!squad.trade(cmd)) return false;
+        } else {
+            squad.act(cmd, round);
+        }
+        boolean standingsChanged = ready != squad.ready || level != squad.level;
+        // Compare with the last preview before Room sends the actor's immediate reply.
+        boolean boardChanged = phase == Phase.PLAN && !squad.previewCurrent();
+        if (standingsChanged || boardChanged) {
+            for (int viewer = 0; viewer < seats.length; viewer++) {
+                boolean visible = watching[viewer] < 0 ? standingsChanged : boardChanged && watching[viewer] == index;
+                if (viewer != index && !seats[viewer].bot && visible) {
+                    pendingViews.set(viewer);
+                }
+            }
+        }
         return true;
     }
 
     void takeOver(UUID player) {
         Integer i = humans.remove(player);
         if (i == null) return;
+        pendingViews.clear(i);
+        watching[i] = -1;
         Squad s = seats[i];
         s.bot = true;
         if (phase == Phase.PLAN && s.rank == 0 && !s.ready) s.planBot(round);
@@ -224,21 +248,59 @@ final class Match {
 
     int seatOf(UUID player) { return humans.getOrDefault(player, -1); }
 
+    List<Promotion> promotionsFor(int viewer) {
+        int focus = watching[viewer];
+        if (focus >= 0) {
+            // A merge on the bench or in the next lineup must not reveal a hidden piece.
+            if (phase != Phase.PLAN) return List.of();
+            return promotions.stream().filter(e -> e.seat() == focus && e.slot() >= 0 && e.slot() < Board.HOME
+                    && e.piece().equals(seats[focus].slots[e.slot()])).toList();
+        }
+        if (seats[viewer].rank >= 2) return List.of();
+        return promotions.stream().map(e -> e.seat() == viewer ? e : new Promotion(e.seat(), e.piece(), -1)).toList();
+    }
+
+    // Each broadcast owns its two visibility scopes. Never reuse a player's list for a spectator.
+    final class Standings {
+        private List<Seat> players, spectators;
+
+        private List<Seat> visible(boolean observing) {
+            if (observing) {
+                if (spectators == null) spectators = snapshot(true);
+                return spectators;
+            }
+            if (players == null) players = snapshot(false);
+            return players;
+        }
+
+        private List<Seat> snapshot(boolean observing) {
+            Seat[] snapshot = new Seat[seats.length];
+            for (int i = 0; i < seats.length; i++) {
+                Squad s = seats[i];
+                snapshot[i] = new Seat(s.name, s.bot, Math.max(0, s.life), observing ? 0 : s.level,
+                        s.rank, !observing && s.ready);
+            }
+            return List.of(snapshot);
+        }
+    }
+
+    Standings standings() { return new Standings(); }
+
     View view(UUID player) {
+        return view(player, standings());
+    }
+
+    View view(UUID player, Standings standings) {
         int me = humans.get(player);
         boolean observing = watching[me] >= 0;
         int focus = observing ? watching[me] : me;
         Squad s = seats[focus];
-        List<Seat> standings = new ArrayList<>();
-        for (Squad other : seats) {
-            standings.add(new Seat(other.name, other.bot, Math.max(0, other.life), other.level, other.rank, other.ready));
-        }
         Battle fight = current[focus];
         int other = opponents[focus];
         boolean echo = other >= 0 && opponents[other] != focus;
         Piece[] slots = s.slots;
-        if (phase == Phase.FIGHT && fight != null) {
-            // Keep the live bench visible, but count bonds on the lineup that entered battle.
+        if (fight != null && (phase == Phase.FIGHT || phase == Phase.RESULT)) {
+            // The bench stays live, but both sides see this round's bonds through settlement.
             slots = slots.clone();
             System.arraycopy(lineups[focus], 0, slots, 0, Board.HOME);
         }
@@ -247,9 +309,10 @@ final class Match {
             Arrays.fill(slots, Board.HOME, slots.length, null);
         }
         return new View(phase, round, (ticks + 19) / 20, me, other, echo, observing ? 0 : s.coins, observing ? 0 : s.xp,
-                !observing && s.lock, observing ? new Form[Board.SHOP_SIZE] : s.shop, slots, standings,
-                phase == Phase.PLAN ? Battle.preview(s) : fight == null ? List.of() : fight.view(focus),
-                seats[me].notice, observing ? List.of() : s.offers, List.copyOf(s.cards), observing ? 0 : s.freeRolls,
+                !observing && s.lock, observing ? new Form[Board.SHOP_SIZE] : s.shop, slots, standings.visible(observing),
+                phase == Phase.PLAN ? s.preview() : fight == null ? List.of() : fight.view(focus),
+                seats[me].notice, observing ? List.of() : s.offers, observing ? List.of() : List.copyOf(s.cards),
+                observing ? 0 : s.freeRolls,
                 observing ? new int[Board.SHOP_SIZE] : s.shopHints(), observing ? 0 : s.saleBonus(),
                 !observing && phase == Phase.FIGHT ? s.occupiedCells() : 0, watching[me],
                 settings.stepTicks(), settings.battleSeconds(catalog.rules));

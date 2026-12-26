@@ -2,10 +2,8 @@ package net.jackcooper.shape_shifters_combat.client;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import dev.kosmx.playerAnim.api.TransformType;
 import dev.kosmx.playerAnim.api.layered.KeyframeAnimationPlayer;
 import dev.kosmx.playerAnim.core.data.KeyframeAnimation;
-import dev.kosmx.playerAnim.core.util.Vec3f;
 import dev.kosmx.playerAnim.minecraftApi.PlayerAnimationRegistry;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -54,7 +52,7 @@ final class FormMotion {
         static Track of(Identifier id) { return id == null ? null : TRACKS.computeIfAbsent(id, Track::new); }
     }
 
-    private record Joint(String part, GeoBone bone, Vec3f pivot) {}
+    private record Joint(String part, GeoBone bone, float pivotX, float pivotY) {}
     private record Chain(GeoBone bone, String type, int offset) {}
 
     FormMotion(Form form, FormAssets assets, Map<String, GeoBone> bones) {
@@ -68,7 +66,7 @@ final class FormMotion {
         torso = bones.get("bipedBody");
         left = bones.get("bipedLeftArm");
         right = bones.get("bipedRightArm");
-        joints.add(new Joint("body", null, Vec3f.ZERO));
+        joints.add(new Joint("body", null, 0, 0));
         bind("head", head, 0, 0);
         bind("torso", torso, 0, 0);
         bind("rightArm", right, -5, 2);
@@ -103,7 +101,7 @@ final class FormMotion {
     }
 
     private void bind(String part, GeoBone bone, float x, float y) {
-        if (bone != null) joints.add(new Joint(part, bone, new Vec3f(x, y, 0)));
+        if (bone != null) joints.add(new Joint(part, bone, x, y));
     }
 
     void apply(MatrixStack m, float time, float stride, float moving, float attack, boolean skill, float hurt) {
@@ -127,7 +125,7 @@ final class FormMotion {
                 m.multiply(RotationAxis.POSITIVE_X.rotation(-pose[3]));
                 m.translate(0, -.75f, 0);
             } else {
-                b.updatePosition(j.pivot.getX() - pose[0], j.pivot.getY() - pose[1], j.pivot.getZ() - pose[2]);
+                b.updatePosition(j.pivotX - pose[0], j.pivotY - pose[1], 0f - pose[2]);
                 b.updateRotation(pose[3], -pose[4], b == torso ? pose[5] : -pose[5]);
             }
         }
@@ -172,18 +170,28 @@ final class FormMotion {
     }
 
     private void sample(KeyframeAnimationPlayer player, Joint j, float weight) {
-        Vec3f p = player.get3DTransform(j.part, TransformType.POSITION, 0, j.pivot);
-        Vec3f r = player.get3DTransform(j.part, TransformType.ROTATION, 0, Vec3f.ZERO);
+        // Use PlayerAnimator's own axis interpolation without boxing six floats into vectors.
+        var part = player.bodyParts.get(j.part);
+        float x = j.pivotX, y = j.pivotY, z = 0;
+        float pitch = 0, yaw = 0, roll = 0;
+        if (part != null && part.part != null) {
+            x = part.x.getValueAtCurrentTick(x);
+            y = part.y.getValueAtCurrentTick(y);
+            z = part.z.getValueAtCurrentTick(z);
+            pitch = part.pitch.getValueAtCurrentTick(pitch);
+            yaw = part.yaw.getValueAtCurrentTick(yaw);
+            roll = part.roll.getValueAtCurrentTick(roll);
+        }
         if (weight == 1) {
-            pose[0] = p.getX(); pose[1] = p.getY(); pose[2] = p.getZ();
-            pose[3] = r.getX(); pose[4] = r.getY(); pose[5] = r.getZ();
+            pose[0] = x; pose[1] = y; pose[2] = z;
+            pose[3] = pitch; pose[4] = yaw; pose[5] = roll;
         } else {
-            pose[0] = MathHelper.lerp(weight, pose[0], p.getX());
-            pose[1] = MathHelper.lerp(weight, pose[1], p.getY());
-            pose[2] = MathHelper.lerp(weight, pose[2], p.getZ());
-            pose[3] = angle(weight, pose[3], r.getX());
-            pose[4] = angle(weight, pose[4], r.getY());
-            pose[5] = angle(weight, pose[5], r.getZ());
+            pose[0] = MathHelper.lerp(weight, pose[0], x);
+            pose[1] = MathHelper.lerp(weight, pose[1], y);
+            pose[2] = MathHelper.lerp(weight, pose[2], z);
+            pose[3] = angle(weight, pose[3], pitch);
+            pose[4] = angle(weight, pose[4], yaw);
+            pose[5] = angle(weight, pose[5], roll);
         }
     }
 }

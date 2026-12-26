@@ -14,7 +14,6 @@ import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Identifier;
-import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix4f;
 
@@ -182,11 +181,13 @@ final class Court {
         }
 
         void render(MatrixStack m, VertexConsumerProvider buffers, Unit u, float px, float py, float height, float time, float pop) {
-            float dt = Math.min(.1f, time - previousTime);
-            previousTime = time;
-            yaw += MathHelper.wrapDegrees(targetYaw - yaw) * Math.min(1, 16 * dt);
             float moving = MathHelper.clamp((move + .4f - time) * 10, 0, 1);
-            stride += moving * dt * 1.25f;
+            if (time != previousTime) {
+                float dt = Math.min(.1f, time - previousTime);
+                previousTime = time;
+                yaw += MathHelper.wrapDegrees(targetYaw - yaw) * Math.min(1, 16 * dt);
+                stride += moving * dt * 1.25f;
+            }
             float attackPhase = (time - attack) / (skill ? .82f : .68f);
             if (attackPhase >= 1) attackPhase = -1;
             float hurt = time < damage ? 0 : MathHelper.clamp(1 - (time - damage) * 5, 0, 1);
@@ -226,7 +227,7 @@ final class Court {
     }
 
     void renderWorld(MatrixStack m, VertexConsumerProvider.Immediate buffers, View view, List<Unit> last,
-                     float progress, float time, int draggedSlot) {
+                     float progress, float time, int draggedSlot, long now) {
         var shadows = buffers.getBuffer(RenderLayer.getEntityTranslucent(SHADOW));
         var entry = m.peek();
         for (Unit u : view.units()) {
@@ -246,7 +247,6 @@ final class Court {
         if (selectedBond != null && (!BoardShaders.shadersEnabled() || BoardShaders.cameraPass())) {
             SkillEffects.highlightBond(m, buffers, view.units(), positions, selectedBond, draggedSlot, time);
         }
-        long now = Util.getMeasuringTimeMs();
         for (Unit u : view.units()) {
             if (u.cell() == draggedSlot && draggedSlot < Board.HOME) continue;
             if (u.hp() <= 0 && time >= actors[u.id()].changed + .085f) continue;
@@ -254,7 +254,7 @@ final class Court {
             float z = positions.z[u.id()];
             float px = Garden.x(positions.x[u.id()], z);
             float py = Garden.y(z);
-            float height = leaping(u) ? 5.6f * travel * (1 - travel) : 0;
+            float height = !last.isEmpty() && leaping(u) ? 5.6f * travel * (1 - travel) : 0;
             float pop = view.phase() == Phase.PLAN ? UpgradeEffects.bounce(upgrades.progress(u.cell(), u.piece(), now)) : 0;
             actors[u.id()].render(m, buffers, u, px, py, height, time, pop);
         }
@@ -262,12 +262,11 @@ final class Court {
         effects.render(m, buffers, view.units(), last, positions, progress, time);
     }
 
-    void drawLabels(DrawContext ctx, View view, List<Unit> last, float progress, int draggedSlot, float time) {
+    void drawLabels(DrawContext ctx, View view, List<Unit> last, float progress, int draggedSlot, float time, long now) {
         if (view.units().isEmpty()) return;
         ctx.getMatrices().translate(0, 0, 200);
         boolean planning = view.phase() == Phase.PLAN;
         boolean hasText = planning;
-        long now = Util.getMeasuringTimeMs();
         for (int i = 0; i < view.units().size(); i++) {
             Unit u = view.units().get(i);
             Fighter f = actors[u.id()];
@@ -284,7 +283,7 @@ final class Court {
             float z = positions.z[u.id()];
             int x = (int) Garden.x(positions.x[u.id()], z);
             f.labelY = Garden.y(z);
-            if (leaping(u)) f.labelY -= 45f * travel * (1 - travel);
+            if (!last.isEmpty() && leaping(u)) f.labelY -= 45f * travel * (1 - travel);
             hasText |= time >= f.changed && time - f.changed < .49f;
             int hp = time < f.changed ? f.beforeHp : u.hp();
             float lift = u.piece().form().summon() ? .55f : .76f + .04f * u.piece().stars();

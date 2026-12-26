@@ -302,6 +302,12 @@ public final class Duels {
             room.roster.ids().forEach(SEATED::remove);
             return true;
         });
+        long directoryRevision = -1;
+        for (Room room : ROOMS.values()) {
+            if (!room.waiting() || !room.roster.refreshDue(now)) continue;
+            if (directoryRevision < 0) directoryRevision = Friends.get(server).refreshDirectory(server);
+            room.refreshLobby(directoryRevision);
+        }
     }
 
     private static void registerCommands() {
