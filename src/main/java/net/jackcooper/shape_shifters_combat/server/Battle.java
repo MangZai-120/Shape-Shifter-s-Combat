@@ -161,7 +161,7 @@ final class Battle {
                 if (f.hp <= 0) continue;
                 if (f.shield > 0 && tick >= f.shieldEnd) f.shield = 0;
                 if (tick < f.ringEnd && tick == f.nextPulse) pulse(f);
-                if (tick <= f.burningUntil && tick == f.nextBurn && f.igniter != null) {
+                if (rules.burnPercent > 0 && tick <= f.burningUntil && tick == f.nextBurn && f.igniter != null) {
                     damage(f.igniter, f, Math.max(1, pct(f.igniter.power, rules.burnPercent)));
                     f.nextBurn += 20;
                 }
@@ -375,7 +375,7 @@ final class Battle {
         f.lastAction = tick;
         f.aim = cell;
         f.face(f.cell, cell);
-        f.wait = 2;
+        f.wait = f.form.attackIntervalSteps - 1;
         if (f.summoned || f.goal == 0 || tick < f.ringEnd) return;
         if (!canCast && f.hits + 1 >= f.goal) return;
         if (++f.hits >= f.goal) {
@@ -476,6 +476,8 @@ final class Battle {
 
     private void trigger(Event event, Fighter f, Fighter target) {
         if (depth >= 12 || effectBudget <= 0) return;
+        // A healing swing still triggers effects, but supplies no hostile center or quarry.
+        if (target != null && target.far == f.far) target = null;
         for (var e : f.effects.on(event)) {
             if (!matches(e, f, target) || !f.effects.begin(e, f.far ? rightUses : leftUses)) continue;
             depth++;
@@ -505,7 +507,7 @@ final class Battle {
         }
         switch (a.target()) {
             case SELF -> apply(f, f, a);
-            case ENEMY -> { if (target != null && target.far != f.far) apply(f, target, a); }
+            case ENEMY -> apply(f, target, a);
             case LOWEST_ALLY -> apply(f, weakest(f), a);
             case ALL_ALLIES, NEARBY_ALLIES, ALL_ENEMIES, NEARBY_ENEMIES -> {
                 boolean allies = a.target() == Effect.Target.ALL_ALLIES || a.target() == Effect.Target.NEARBY_ALLIES;

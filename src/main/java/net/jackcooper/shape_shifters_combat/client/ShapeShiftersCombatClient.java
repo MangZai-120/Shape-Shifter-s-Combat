@@ -41,13 +41,14 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPacks.register();
         MasterRenderer.register();
         CombatModels.register();
         WorldFormVoices.load();
         ResourceManagerHelper.get(ResourceType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
             @Override public Identifier getFabricId() { return new Identifier(ShapeShiftersCombat.MOD_ID, "form_models"); }
             @Override public void reload(ResourceManager manager) {
-                CombatModels.clear();
+                ClientPacks.reload();
                 Garden.clear();
                 if (MinecraftClient.getInstance().currentScreen instanceof TableScreen table) table.reloadPanels();
             }
@@ -58,13 +59,22 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
             client.execute(() -> {
                 if (client.getNetworkHandler() != handler || client.player == null) return;
                 // Decode in packet order on the game thread, including on an integrated server.
-                if (initial != null && (catalog == null || !catalog.encoded.equals(initial))) {
+                Catalog active = ClientPacks.activeCatalog();
+                if (active != null && initial != null && !active.encoded.equals(initial)) {
+                    ClientPacks.lost("Catalog differs from the approved battle pack");
+                    return;
+                }
+                if (active != null && active != catalog) {
+                    catalog = active;
+                    decoder = Wire.decoder(active);
+                } else if (initial != null && (catalog == null || !catalog.encoded.equals(initial))) {
                     catalog = Catalog.decode(initial);
                     decoder = Wire.decoder(catalog);
                     CombatModels.clear();
                 }
                 if (decoder == null) return;
                 Wire.State state = decoder.fromJson(json, Wire.State.class);
+                if (!ClientPacks.state(state)) return;
                 if (client.currentScreen instanceof TableScreen table && table.room.equals(state.room())) {
                     if (state.game() == null && state.lobby() == null) table.close();
                     else table.update(state, catalog);
@@ -78,7 +88,7 @@ public final class ShapeShiftersCombatClient implements ClientModInitializer {
             UUID room = buf.readUuid();
             String json = buf.readString(131072);
             client.execute(() -> {
-                if (client.getNetworkHandler() == handler && client.currentScreen instanceof TableScreen table
+                if (client.getNetworkHandler() == handler && ClientPacks.ready() && client.currentScreen instanceof TableScreen table
                         && table.room.equals(room)) table.promote(List.of(decoder.fromJson(json, Wire.Promotion[].class)));
             });
         });

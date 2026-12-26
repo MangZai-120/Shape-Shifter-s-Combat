@@ -42,7 +42,8 @@ public final class MatchRules {
         stars = numbers(d, "star_percent", 3, 3, 1, 1000);
         copies = numbers(d, "sale_copies", 3, 3, 1, 99);
         draftRounds = numbers(d, "draft_rounds", 0, 3, 1, 999);
-        if (!draftRounds.equals(draftRounds.stream().sorted().distinct().toList())) throw d.error("draft_rounds must increase");
+        if (!draftRounds.equals(draftRounds.stream().sorted().distinct().toList()))
+            throw d.error("draft_rounds", "rounds must increase");
         lossDamage = d.integer("loss_damage", 1, 99);
         drawDamage = d.integer("draw_damage", 1, 99);
         damageInterval = d.integer("damage_interval", 1, 100);
@@ -52,17 +53,18 @@ public final class MatchRules {
         burnPercent = d.integer("burn_percent", 0, 500);
         List<List<Integer>> weights = new ArrayList<>();
         for (JsonElement row : d.list("shop_chances", Board.MAX_LEVEL, Board.MAX_LEVEL)) {
-            if (!row.isJsonArray() || row.getAsJsonArray().size() != 4) throw d.error("shop_chances expects four costs per level");
+            if (!row.isJsonArray() || row.getAsJsonArray().size() != 4)
+                throw d.error("shop_chances", "expected four costs per level");
             List<Integer> values = new ArrayList<>();
             for (var v : row.getAsJsonArray()) values.add(d.integer("shop_chances", v, 0, 100));
             if (values.stream().mapToInt(Integer::intValue).sum() != 100)
-                throw d.error("shop_chances level " + (weights.size() + 1) + " must total 100");
+                throw d.error("shop_chances", "level " + (weights.size() + 1) + " must total 100");
             weights.add(List.copyOf(values));
         }
         chances = List.copyOf(weights);
         List<List<String>> slots = new ArrayList<>();
         for (var row : d.list("opening_shop", 0, Board.SHOP_SIZE)) {
-            if (!row.isJsonArray() || row.getAsJsonArray().size() == 0) throw d.error("empty opening_shop pool");
+            if (!row.isJsonArray() || row.getAsJsonArray().size() == 0) throw d.error("opening_shop", "empty pool");
             List<String> ids = new ArrayList<>();
             for (var v : row.getAsJsonArray()) ids.add(d.string("opening_shop", v));
             slots.add(List.copyOf(ids));

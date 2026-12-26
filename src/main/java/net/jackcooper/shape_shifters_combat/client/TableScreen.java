@@ -44,8 +44,8 @@ import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
 final class TableScreen extends Screen {
-    private static final int INK = 0x262626, PAPER = 0x383838, MINT = 0x166528, GOLD = 0x804600;
-    private static final int MUTED = 0x515151, RED = 0x98251b, SURFACE = 0xffffff;
+    static final int INK = 0x262626, PAPER = 0x383838, MINT = 0x166528, GOLD = 0x804600;
+    static final int MUTED = 0x515151, RED = 0x98251b, SURFACE = 0xffffff;
     private static final int[] COST = {0xf2e8cd, 0xf2f2f2, 0x84f47d, 0xabafff, 0xffda5b};
     private static final int SEARCH_X = 526, SEARCH_Y = 188;
     private static final int W = 1080, H = 608;
@@ -78,6 +78,7 @@ final class TableScreen extends Screen {
     private View game;
     private Lobby lobby;
     private LobbyChat chat;
+    private final PackPanel packs = new PackPanel(this);
     private boolean roomOptions;
     private List<Integer> seatOrder = List.of();
     private TextFieldWidget search;
@@ -167,6 +168,8 @@ final class TableScreen extends Screen {
         game = next;
         if (refreshCourt) court.update(next, previous, animationTime(now));
         lobby = state.lobby();
+        if (packs.active() && (lobby == null || lobby.seconds() >= 0)) controls.clear();
+        packs.update(lobby);
         if (lobby != null && lobby.seconds() >= 0) {
             roomOptions = help = false;
             removeFriend = null;
@@ -193,6 +196,8 @@ final class TableScreen extends Screen {
 
     private void send(String action) { send(action, 0, 0, ""); }
     private void send(String action, int a, int b, String target) {
+        if (("queue".equals(action) || "lobby_ready".equals(action) || "start".equals(action))
+                && !PackPanel.ready()) return;
         ClientPlayNetworking.send(Wire.ACTION, Wire.write(new Wire.Command(room, action, a, b, target)));
     }
 
@@ -290,8 +295,11 @@ final class TableScreen extends Screen {
         long now = frameTime();
         frameTime = Long.MIN_VALUE;
         time = (now - origin) * .001f;
-        if (lobby != null) drawLobby(ctx);
-        else if (game != null) drawGame(ctx, now);
+        if (lobby != null) {
+            if (packs.takePrompt()) openPacks();
+            if (packs.active()) packs.draw(ctx);
+            else drawLobby(ctx);
+        } else if (game != null) drawGame(ctx, now);
         m.translate(0, 0, POPUP_Z);
         if (help || exiting) {
             controls.clear();
@@ -337,15 +345,15 @@ final class TableScreen extends Screen {
         label(c, text, x, y, size, color, false);
     }
 
-    private void fit(DrawContext c, String value, int x, int y, int limit, float size, int color) {
+    void fit(DrawContext c, String value, int x, int y, int limit, float size, int color) {
         left(c, value, x, y, Math.min(size, limit / (float) Math.max(1, textRenderer.getWidth(value))), color);
     }
 
-    private void centerFit(DrawContext c, String text, int x, int y, int limit, float size, int color) {
+    void centerFit(DrawContext c, String text, int x, int y, int limit, float size, int color) {
         center(c, text, x, y, Math.min(size, limit / (float) Math.max(1, textRenderer.getWidth(text))), color);
     }
 
-    private void wrapped(DrawContext c, String text, int x, int y, int width, int height, float size, int color, boolean centered) {
+    void wrapped(DrawContext c, String text, int x, int y, int width, int height, float size, int color, boolean centered) {
         var lines = textRenderer.wrapLines(Text.literal(text), (int) (width / size));
         int spacing = textRenderer.fontHeight + 2;
         float scale = Math.min(size, height / (float) Math.max(1, lines.size() * spacing));
@@ -376,11 +384,11 @@ final class TableScreen extends Screen {
         return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
     }
 
-    private void button(DrawContext c, int x, int y, int w, int h, String text, int color, Runnable action) {
+    void button(DrawContext c, int x, int y, int w, int h, String text, int color, Runnable action) {
         button(c, x, y, w, h, null, text, color, action);
     }
 
-    private void button(DrawContext c, int x, int y, int w, int h, Item icon, String text, int color, Runnable action) {
+    void button(DrawContext c, int x, int y, int w, int h, Item icon, String text, int color, Runnable action) {
         button(c, x, y, w, h, icon, text, null, color, action);
     }
 
@@ -401,6 +409,15 @@ final class TableScreen extends Screen {
         if (suffix != null) Vanilla.item(c, suffix, middle + Math.round(textWidth * size / 2) + 5, y + (h - after) / 2, after);
     }
 
+    private void openPacks() {
+        roomOptions = help = false;
+        removeFriend = null;
+        if (chat != null) chat.blur();
+        if (search != null) search.setFocused(false);
+        controls.clear();
+        packs.show();
+    }
+
     private void drawLobby(DrawContext c) {
         boolean host = lobby.me() == 0;
         int count = lobby.members().size();
@@ -408,9 +425,11 @@ final class TableScreen extends Screen {
         panel(c, 124, 42, 832, 524);
         Vanilla.sign(c, 140, 58, 800, 76);
         Vanilla.item(c, ShapeShiftersCombat.BOARD, 164, 66, 56);
-        fit(c, I18n.translate("shape_shifters_combat.title"), 239, 81, 259, 3.1f, 0xffea98);
+        fit(c, tr("title"), 235, 71, 246, 2.6f, 0xffea98);
         fit(c, I18n.translate(lobby.hall() ? "shape_shifters_combat.hall.title" : lobby.master() ? "shape_shifters_combat.lobby.master" : "shape_shifters_combat.lobby.friendly"),
-                515, 86, 148, 2, 0xffffff);
+                235, 104, 246, 1.85f, 0xffffff);
+        button(c, 495, 77, 175, 38, Items.CHEST, packs.entry(), PackPanel.ready() ? SURFACE : GOLD,
+                lobby.seconds() < 0 ? this::openPacks : null);
         button(c, 678, 77, 123, 38, Items.BOOK, I18n.translate("shape_shifters_combat.lobby.guide"), SURFACE, () -> help = true);
         boolean hall = lobby.hall();
         button(c, 809, 77, 114, 38, tr(hall ? "hall.close" : "hall.back"), RED, () -> send(hall ? "leave" : "hall"));
@@ -450,22 +469,23 @@ final class TableScreen extends Screen {
         if (removeFriend != null) confirmRemoval(c, removeFriend);
     }
 
-    private static String tr(String key, Object... args) {
+    static String tr(String key, Object... args) {
         return I18n.translate("shape_shifters_combat." + key, args);
     }
 
     private void drawHall(DrawContext c) {
         if (chat == null) chat = new LobbyChat();
         boolean queued = lobby.queued();
+        boolean locked = !queued && !PackPanel.ready();
         Vanilla.item(c, queued ? Items.CLOCK : Items.COMPASS, 153, 143, 31);
         fit(c, queued ? tr("queue.count", lobby.queueSize()) : tr("hall.select"), 193, 152, 295, 2, INK);
         button(c, 151, 183, 166, 52, queued ? Items.REDSTONE : Items.IRON_SWORD,
                 tr(queued ? "lobby.cancel_match" : "hall.match"), queued ? RED : GOLD,
-                queued ? () -> send("unqueue") : () -> send("queue"));
+                queued ? () -> send("unqueue") : locked ? null : () -> send("queue"));
         button(c, 327, 183, 166, 52, Items.OAK_DOOR, tr("hall.private"), MINT, queued ? null : () -> send("room"));
-        String status = !queued ? tr("hall.rule") : lobby.queueSeconds() == 0 ? tr("queue.need")
+        String status = locked ? tr("packs.queue_locked") : !queued ? tr("hall.rule") : lobby.queueSeconds() == 0 ? tr("queue.need")
                 : tr("queue.time", lobby.queueSeconds());
-        centerFit(c, status, 322, 247, 338, 1.58f, queued ? MINT : INK);
+        centerFit(c, status, 322, 247, 338, 1.58f, locked ? RED : queued ? MINT : INK);
         Vanilla.groove(c, 151, 272, 342);
         fit(c, tr("hall.chat"), 153, 281, 226, 1.75f, INK);
         fit(c, tr("hall.enter"), 385, 284, 104, 1.34f, MUTED);
@@ -515,7 +535,8 @@ final class TableScreen extends Screen {
             button(c, 720, y, 41, 42, ">", SURFACE, host ? () -> send("setting", option, 1, "") : null);
         }
         centerFit(c, tr("room.timing"), 540, 386, 448, 1.5f, MUTED);
-        button(c, 449, 415, 182, 43, tr("guide.back"), MINT, () -> roomOptions = false);
+        button(c, 316, 415, 214, 43, Items.CHEST, packs.entry(), GOLD, this::openPacks);
+        button(c, 546, 415, 214, 43, tr("guide.back"), MINT, () -> roomOptions = false);
         c.getMatrices().pop();
     }
 
@@ -523,15 +544,17 @@ final class TableScreen extends Screen {
         boolean host = room.me() == 0;
         boolean ready = room.ready(room.me());
         boolean countdown = room.seconds() >= 0;
+        boolean locked = !countdown && !PackPanel.ready();
         boolean waiting = host && !room.guestsReady();
         String notice = room.notice().getString();
         String hint;
         if (countdown) hint = I18n.translate("shape_shifters_combat.lobby.countdown", room.seconds());
+        else if (locked) hint = tr("packs.room_locked");
         else if (!notice.isEmpty()) hint = notice;
         else if (host) hint = I18n.translate(waiting ? "shape_shifters_combat.lobby.check_ready" : "shape_shifters_combat.lobby.hint");
         else if (ready) hint = I18n.translate("shape_shifters_combat.lobby.waiting");
         else hint = I18n.translate("shape_shifters_combat.lobby.guest_hint", room.host());
-        fit(c, hint, 158, 480, 492, countdown ? 2.1f : 1.7f, countdown ? MINT : INK);
+        fit(c, hint, 158, 480, 492, countdown ? 2.1f : 1.7f, locked ? RED : countdown ? MINT : INK);
         int count = room.members().size();
         fit(c, I18n.translate("shape_shifters_combat.lobby.fill", Integer.bitCount(room.readyMask()), count, 8 - count),
                 158, 504, 492, 1.48f, MUTED);
@@ -545,10 +568,10 @@ final class TableScreen extends Screen {
         } else if (host) {
             button(c, 674, 485, 252, 55, Items.DIAMOND_SWORD,
                     I18n.translate(waiting ? "shape_shifters_combat.lobby.wait" : "shape_shifters_combat.lobby.start"),
-                    GOLD, waiting ? null : () -> send("start", room.revision(), 0, ""));
+                    GOLD, locked || waiting ? null : () -> send("start", room.revision(), 0, ""));
         } else {
             button(c, 674, 485, 252, 55, Items.EMERALD, I18n.translate("shape_shifters_combat.hud.ready"),
-                    MINT, () -> send("lobby_ready", room.revision(), 0, ""));
+                    MINT, locked ? null : () -> send("lobby_ready", room.revision(), 0, ""));
         }
     }
 
@@ -1244,6 +1267,12 @@ final class TableScreen extends Screen {
         }
     }
 
+    private static String extraStats(Form form) {
+        String interval = form.attackIntervalSteps == 3 ? "" : tr("unit.interval", form.attackIntervalSteps);
+        if (form.summon() || form.shopWeight == 1) return interval;
+        return (interval.isEmpty() ? "" : interval + "  ·  ") + tr("unit.weight", form.shopWeight);
+    }
+
     // The tooltip uses the opposite sidebar in battle, leaving player portraits visible.
     private void shopTip(DrawContext c, Form form, boolean showBind, boolean showMark) {
         int x = 26, width = 170;
@@ -1252,12 +1281,15 @@ final class TableScreen extends Screen {
         centerFit(c, displayName(form), 111, 86, width, 1.85f, COST[form.price]);
         centerFit(c, I18n.translate("shape_shifters_combat.unit.stats", tooltip.hp(), tooltip.power(),
                 I18n.translate(form.reach.translationKey), form.range), 111, 111, width, 1.25f, 0xffffff);
-        c.fill(x, 133, x + width, 134, 0xff6c587b);
+        String extra = extraStats(form);
+        int gap = extra.isEmpty() ? 0 : 14;
+        if (!extra.isEmpty()) centerFit(c, extra, 111, 128, width, 1.25f, 0xb5ddff);
+        c.fill(x, 133 + gap, x + width, 134 + gap, 0xff6c587b);
         int goal = tooltipUnit == null ? form.charge() : tooltipUnit.goal();
         String name = form.ability.name.getString();
         fit(c, goal == 0 ? name : I18n.translate("shape_shifters_combat.unit.charge", name, goal),
-                x, 146, width, 1.46f, 0xffda65);
-        wrapped(c, form.ability.description.getString(), x, 164, width, 81, 1.36f, 0xffedb2, false);
+                x, 146 + gap, width, 1.46f, 0xffda65);
+        wrapped(c, form.ability.description.getString(), x, 164 + gap, width, 81 - gap, 1.36f, 0xffedb2, false);
         if (form.summon()) {
             wrapped(c, I18n.translate("shape_shifters_combat.unit.excluded"), x, 251, width, 54, 1.33f, 0xc3c3c3, false);
         } else {
@@ -1348,9 +1380,6 @@ final class TableScreen extends Screen {
         boolean inBattle = game.phase() == Phase.FIGHT && tooltipUnit != null;
         boolean showBind = inBattle && tooltipUnit.bindLockTicks() > 0;
         boolean showMark = inBattle && tooltipUnit.markedTicks() > 0;
-        int height = 166 + (showBind ? 24 : 0) + (showMark ? 24 : 0);
-        int x = Math.max(10, Math.min(674, mouseX - 185));
-        int y = mouseY > Math.max(210, height + 18) ? mouseY - height - 18 : mouseY + 29;
         if (shop && canShop()) {
             c.getMatrices().push();
             if (fighting()) {
@@ -1361,6 +1390,11 @@ final class TableScreen extends Screen {
             c.getMatrices().pop();
             return;
         }
+        String extra = extraStats(f);
+        int gap = extra.isEmpty() ? 0 : 22;
+        int height = 166 + gap + (showBind ? 24 : 0) + (showMark ? 24 : 0);
+        int x = Math.max(10, Math.min(674, mouseX - 185));
+        int y = mouseY > Math.max(210, height + 18) ? mouseY - height - 18 : mouseY + 29;
         c.fill(x, y, x + 396, y + height, 0xfa100010);
         c.drawBorder(x + 2, y + 2, 392, height - 4, 0xff5522aa);
         fit(c, I18n.translate("shape_shifters_combat.unit.name", displayName(f), tooltip.stars()),
@@ -1379,11 +1413,12 @@ final class TableScreen extends Screen {
             bondEffect(c, f.clan, x + 14, y + 112);
             bondEffect(c, f.role, x + 14, y + 136);
         }
+        if (!extra.isEmpty()) fit(c, extra, x + 14, y + 162, 366, 1.4f, 0xb5ddff);
         if (showBind) {
             boolean rooted = tooltipUnit.stun() > 0;
             int ticks = rooted ? tooltipUnit.stun() * Board.STEP_TICKS : tooltipUnit.bindLockTicks();
             String key = rooted ? "shape_shifters_combat.unit.rooted" : "shape_shifters_combat.unit.root_protection";
-            fit(c, I18n.translate(key, ticks / 20f), x + 14, y + 162, 366, 1.4f, 0x97e4ff);
+            fit(c, I18n.translate(key, ticks / 20f), x + 14, y + 162 + gap, 366, 1.4f, 0x97e4ff);
         }
         if (showMark) {
             fit(c, I18n.translate("shape_shifters_combat.unit.exposed", tooltipUnit.markedTicks() / 20f),
@@ -1486,14 +1521,14 @@ final class TableScreen extends Screen {
     }
 
     private boolean canSearch() {
-        return lobby != null && !roomOptions && !help && removeFriend == null && search != null;
+        return lobby != null && !packs.active() && !roomOptions && !help && removeFriend == null && search != null;
     }
 
     @Override public void tick() {
         super.tick();
         audio.tick();
         if (chat != null) chat.tick();
-        if (lobby != null && search != null) {
+        if (canSearch()) {
             search.tick();
             if (!search.getText().equals(sentSearch)) query(directoryTab, 0);
         }
@@ -1504,12 +1539,18 @@ final class TableScreen extends Screen {
     }
 
     @Override public boolean charTyped(char chr, int modifiers) {
+        if (packs.active()) return true;
         if (chat != null && chat.focused() && canSearch()) return chat.type(chr, modifiers);
         if (canSearch() && search.isFocused()) return search.charTyped(chr, modifiers);
         return super.charTyped(chr, modifiers);
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double amount) {
+        if (packs.active()) {
+            packs.scroll(amount);
+            controls.clear();
+            return true;
+        }
         if (canSearch() && chat != null && chat.scroll(ux(mx), uy(my), amount)) return true;
         if (game != null && !help && !exiting && rivalPages > 1 && amount != 0
                 && ux(mx) >= 854 && ux(mx) < 1066 && uy(my) >= 39 && uy(my) < 110) {
@@ -1553,7 +1594,12 @@ final class TableScreen extends Screen {
         if (button == 0) {
             for (int i = controls.size() - 1; i >= 0; i--) {
                 Hit hit = controls.get(i);
-                if (hit.has(x, y)) { sound(1); hit.run.run(); return true; }
+                if (hit.has(x, y)) {
+                    sound(1);
+                    if (packs.active()) controls.clear();
+                    hit.run.run();
+                    return true;
+                }
             }
         }
         if (lobby != null || exiting || help || drafting) return true;
@@ -1593,6 +1639,13 @@ final class TableScreen extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (packs.active()) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                packs.back();
+                controls.clear();
+            }
+            return true;
+        }
         if (roomOptions) {
             if (key == GLFW.GLFW_KEY_ESCAPE) roomOptions = false;
             return true;

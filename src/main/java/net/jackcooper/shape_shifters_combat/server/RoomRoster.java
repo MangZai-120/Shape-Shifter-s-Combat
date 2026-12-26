@@ -81,10 +81,14 @@ final class RoomRoster {
         RoomSettings next = settings.change(option, direction);
         if (next.equals(settings)) return false;
         settings = next;
+        resetReady();
+        return true;
+    }
+
+    void resetReady() {
         ready.clear();
         invalidateStart();
         settingsRevision = revision;
-        return true;
     }
 
     boolean due(long now) {

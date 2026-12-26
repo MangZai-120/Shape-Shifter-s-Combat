@@ -158,8 +158,7 @@ final class Squad {
     private void refresh() {
         for (int i = 0; i < shop.length; i++) {
             int tier = rules.shopTier(level, random.nextInt(100));
-            List<Form> pool = catalog.recruits(tier);
-            shop[i] = pool.get(random.nextInt(pool.size()));
+            shop[i] = catalog.rollRecruit(tier, random);
         }
     }
 

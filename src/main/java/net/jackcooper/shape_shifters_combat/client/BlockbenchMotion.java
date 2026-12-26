@@ -8,10 +8,12 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.jackcooper.shape_shifters_combat.game.Form;
+import net.jackcooper.shape_shifters_combat.game.Style;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
@@ -19,23 +21,36 @@ import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.core.molang.functions.CosDegrees;
 import software.bernie.geckolib.loading.FileLoader;
 
-/** Samples SSCA's per-model Blockbench tracks with a private clock and pose buffer. */
+/** Samples each board rig's Blockbench tracks with a private clock and pose buffer. */
 final class BlockbenchMotion {
     private static final int STRIDE = 9;
     private static final float SLASH_CONTACT = .1875f;
     private final GeoBone[] joints;
     private final Clip idle, walk, strike, cast;
-    private final boolean orcafis;
+    private final boolean orcafis, custom;
     private final float[] pose, sample, neutral;
 
     BlockbenchMotion(Form form, ResourceManager resources, Identifier animations, Map<String, GeoBone> bones) {
-        JsonObject clips = FileLoader.loadFile(animations, resources).getAsJsonObject("animations");
+        this(form, FileLoader.loadFile(animations, resources).getAsJsonObject("animations"), animations, bones);
+    }
+
+    BlockbenchMotion(Form form, JsonObject clips, Identifier animations, Map<String, GeoBone> bones) {
         Map<String, Integer> offsets = new LinkedHashMap<>();
         orcafis = form.look == Form.Look.ORCAFIS;
-        idle = new Clip(clips, orcafis ? "idle" : "idle_ctrl", offsets);
-        walk = new Clip(clips, orcafis ? "walk" : "walk_ctrl", offsets);
-        strike = new Clip(clips, orcafis ? "attack" : "tail_attack_1", offsets);
-        cast = new Clip(clips, orcafis ? "tail_spin_360" : "tail_hammer_slam", offsets);
+        custom = form.style.custom();
+        if (custom) {
+            Map<String, Clip> selected = new HashMap<>();
+            idle = action(form.style, "idle", clips, selected, offsets);
+            walk = action(form.style, "walk", clips, selected, offsets);
+            strike = action(form.style, "attack", clips, selected, offsets);
+            Clip skill = action(form.style, "cast", clips, selected, offsets);
+            cast = skill == null ? strike : skill;
+        } else {
+            idle = new Clip(clips, orcafis ? "idle" : "idle_ctrl", offsets);
+            walk = new Clip(clips, orcafis ? "walk" : "walk_ctrl", offsets);
+            strike = new Clip(clips, orcafis ? "attack" : "tail_attack_1", offsets);
+            cast = new Clip(clips, orcafis ? "tail_spin_360" : "tail_hammer_slam", offsets);
+        }
         joints = new GeoBone[offsets.size()];
         offsets.forEach((name, offset) -> {
             GeoBone joint = bones.get(name);
@@ -48,15 +63,23 @@ final class BlockbenchMotion {
         for (int i = 0; i < neutral.length; i += STRIDE) Arrays.fill(neutral, i + 6, i + STRIDE, 1);
     }
 
+    private Clip action(Style style, String action, JsonObject clips, Map<String, Clip> selected, Map<String, Integer> offsets) {
+        String name = style.clips().getOrDefault(action, action);
+        return clips.has(name) ? selected.computeIfAbsent(name, key -> new Clip(clips, key, offsets)) : null;
+    }
+
     void apply(float seconds, float stride, float moving, float attack, boolean skill) {
-        idle.sample(seconds, pose);
-        if (moving > 0) {
+        if (idle == null) System.arraycopy(neutral, 0, pose, 0, pose.length);
+        else idle.sample(seconds, pose);
+        if (moving > 0 && walk != null) {
             walk.sample(stride * 1.2f, sample);
             blend(moving);
         }
-        if (attack >= 0 && attack <= 1) {
-            if (orcafis) {
-                Clip clip = skill ? cast : strike;
+        Clip clip = skill ? cast : strike;
+        if (attack >= 0 && attack <= 1 && clip != null) {
+            if (custom) {
+                clip.sample(attack * clip.length, sample);
+            } else if (orcafis) {
                 // The jaw shuts halfway through the bite. The tail faces the target at 0.55 s
                 // of a 1.16667 s spin. Both must land with the board's 0.205 s impact cue.
                 float contact = .205f / (skill ? .82f : .68f);
@@ -82,6 +105,10 @@ final class BlockbenchMotion {
                     rest.getRotY() - pose[j + 1] * MathHelper.RADIANS_PER_DEGREE,
                     rest.getRotZ() + pose[j + 2] * MathHelper.RADIANS_PER_DEGREE);
             bone.updatePosition(pose[j + 3], pose[j + 4], pose[j + 5]);
+            if (custom) {
+                // Cubic interpolation can overshoot the validated keyframe range.
+                for (int a = 6; a < STRIDE; a++) pose[j + a] = MathHelper.clamp(pose[j + a], 0, 8);
+            }
             bone.updateScale(pose[j + 6], pose[j + 7], pose[j + 8]);
         }
     }
@@ -111,9 +138,12 @@ final class BlockbenchMotion {
             if (clip == null) throw new IllegalArgumentException("Missing Blockbench animation " + name);
             length = clip.get("animation_length").getAsFloat();
             loop = clip.has("loop") && clip.get("loop").getAsBoolean();
-            MathBuilder parser = new MathBuilder();
-            parser.register(clock);
-            parser.functions.put("math.cos", CosDegrees.class);
+            MathBuilder parser = null;
+            if (!custom) {
+                parser = new MathBuilder();
+                parser.register(clock);
+                parser.functions.put("math.cos", CosDegrees.class);
+            }
             for (var entry : clip.getAsJsonObject("bones").entrySet()) {
                 int offset = offsets.computeIfAbsent(entry.getKey(), key -> offsets.size() * STRIDE);
                 for (var channel : entry.getValue().getAsJsonObject().entrySet()) {
@@ -131,7 +161,8 @@ final class BlockbenchMotion {
         void sample(float seconds, float[] output) {
             float time = loop ? Math.max(0, seconds) % length : MathHelper.clamp(seconds, 0, length);
             clock.set(time);
-            System.arraycopy(neutral, 0, output, 0, output.length);
+            // A partial custom walk/attack replaces only its animated channels.
+            System.arraycopy(custom && output != pose ? pose : neutral, 0, output, 0, output.length);
             for (int i = 0; i < tracks.size(); i++) tracks.get(i).sample(time, loop, output);
         }
     }
@@ -139,6 +170,7 @@ final class BlockbenchMotion {
     private static final class Track {
         private final int offset;
         private final float[] time, values;
+        private float[] incoming;
         private final boolean[] smooth;
         private final IValue[] expressions;
 
@@ -153,6 +185,7 @@ final class BlockbenchMotion {
                     var value = channel.getAsJsonArray().get(axis).getAsJsonPrimitive();
                     if (value.isNumber()) values[axis] = value.getAsFloat();
                     else {
+                        if (parser == null) throw new IllegalArgumentException("Custom tracks require numeric keys");
                         try {
                             expressions[axis] = parser.parse(value.getAsString());
                         } catch (Exception e) {
@@ -170,13 +203,20 @@ final class BlockbenchMotion {
             values = new float[3 * keys.size()];
             for (int i = 0; i < keys.size(); i++) {
                 time[i] = Float.parseFloat(keys.get(i).getKey());
-                JsonElement frame = keys.get(i).getValue();
+                JsonElement frame = keys.get(i).getValue(), pre = null;
                 if (frame.isJsonObject()) {
                     JsonObject key = frame.getAsJsonObject();
                     smooth[i] = key.has("lerp_mode") && "catmullrom".equals(key.get("lerp_mode").getAsString());
+                    if (parser == null) pre = key.get("pre");
                     frame = key.get("post");
                 }
                 for (int a = 0; a < 3; a++) values[i * 3 + a] = frame.getAsJsonArray().get(a).getAsFloat();
+                if (pre != null) {
+                    if (incoming == null) incoming = values.clone();
+                    for (int a = 0; a < 3; a++) incoming[i * 3 + a] = pre.getAsJsonArray().get(a).getAsFloat();
+                } else if (incoming != null) {
+                    System.arraycopy(values, i * 3, incoming, i * 3, 3);
+                }
             }
         }
 
@@ -189,7 +229,8 @@ final class BlockbenchMotion {
             int index = Arrays.binarySearch(time, t);
             int right = index < 0 ? -index - 1 : index;
             if (index >= 0 || right == 0 || right == time.length) {
-                System.arraycopy(values, Math.min(right, time.length - 1) * 3, output, offset, 3);
+                float[] exact = index < 0 && right == 0 && incoming != null ? incoming : values;
+                System.arraycopy(exact, Math.min(right, time.length - 1) * 3, output, offset, 3);
                 return;
             }
             int left = right - 1;
@@ -199,7 +240,7 @@ final class BlockbenchMotion {
             int before = left > 0 ? left - 1 : wrap ? time.length - 2 : left;
             int after = right + 1 < time.length ? right + 1 : wrap ? 1 : right;
             for (int a = 0; a < 3; a++) {
-                float start = values[left * 3 + a], end = values[right * 3 + a];
+                float start = values[left * 3 + a], end = (incoming == null ? values : incoming)[right * 3 + a];
                 output[offset + a] = smooth[left] || smooth[right]
                         ? MathHelper.catmullRom(u, values[before * 3 + a], start, end, values[after * 3 + a])
                         : MathHelper.lerp(u, start, end);

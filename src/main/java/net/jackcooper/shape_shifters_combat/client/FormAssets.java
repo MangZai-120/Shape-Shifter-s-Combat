@@ -7,6 +7,7 @@ import java.io.Reader;
 import java.util.HashMap;
 import java.util.Map;
 import net.jackcooper.shape_shifters_combat.game.Form;
+import net.jackcooper.shape_shifters_combat.game.Style;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.JsonHelper;
@@ -18,6 +19,11 @@ record FormAssets(Identifier model, Identifier texture, Map<String, String> extr
                   Identifier animations, JsonObject animationConfig) {
     private static final String SSC = "shape-shifter-curse";
     private static final String ADDON = "ssc_addon";
+
+    static FormAssets custom(Style style, Map<Identifier, Identifier> textures) {
+        return new FormAssets(style.model(), textures.get(style.texture()), Map.of(), null, null, null, null,
+                style.glow() == null ? null : textures.get(style.glow()), null, null, style.animations(), new JsonObject());
+    }
 
     static FormAssets load(ResourceManager resources, Form form) {
         Identifier config = form.style.model();

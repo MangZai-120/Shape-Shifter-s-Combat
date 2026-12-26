@@ -42,8 +42,14 @@ final class Vanilla {
         }
 
         @Override public void drawTexture(Identifier texture, int x, int y, int u, int v, int width, int height) {
-            slices.add(new Slice(x, y, x + width, y + height, u / 256f, v / 256f,
-                    (u + width) / 256f, (v + height) / 256f));
+            drawTexture(texture, x, y, (float) u, (float) v, width, height, 256, 256);
+        }
+
+        // Forge routes the tiled edges and centre here, while corners use the integer overload.
+        @Override public void drawTexture(Identifier texture, int x, int y, float u, float v, int width, int height,
+                                          int textureWidth, int textureHeight) {
+            slices.add(new Slice(x, y, x + width, y + height, u / textureWidth, v / textureHeight,
+                    (u + width) / textureWidth, (v + height) / textureHeight));
         }
     }
 

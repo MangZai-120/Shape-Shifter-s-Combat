@@ -32,7 +32,7 @@ public final class Card {
         minRound = d.number("min_round", 1, 1, 999);
         maxRound = d.number("max_round", 999, minRound, 999);
         effects = Effect.read(d);
-        if (effects.isEmpty()) throw d.error("card requires effects");
+        if (effects.isEmpty()) throw d.error("effects", "card requires effects");
     }
 
     public boolean eligible(int level, int round) {

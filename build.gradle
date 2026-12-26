@@ -47,6 +47,7 @@ tasks.withType(AbstractArchiveTask).configureEach {
 }
 
 processResources {
+    from('LICENSE') { into 'META-INF/shape_shifters_combat' }
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') {
         expand version: project.version
@@ -62,7 +63,7 @@ tasks.register('checkCombatData', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'net.jackcooper.shape_shifters_combat.server.CombatDataCheck'
-    args file('examples/frostbound/data').absolutePath
+    args file('examples/frostbound/data').absolutePath, file('examples/lantern/data').absolutePath
     maxHeapSize = '512m'
 }
 check.dependsOn 'checkCombatData'
@@ -74,3 +75,22 @@ tasks.register('frostboundPack', Zip) {
     destinationDirectory = layout.buildDirectory.dir('distributions')
 }
 assemble.dependsOn 'frostboundPack'
+
+tasks.register('lanternPack', Zip) {
+    from 'examples/lantern'
+    from 'LICENSE'
+    archiveFileName = 'lantern-battle-pack.zip'
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+}
+assemble.dependsOn 'lanternPack'
+
+tasks.register('checkBattlePack', JavaExec) {
+    group = 'verification'
+    description = 'Check one or more board packs in order (-Ppack=folder-or-zip,second.zip).'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.jackcooper.shape_shifters_combat.server.PackDistributionCheck'
+    def packs = providers.gradleProperty('pack').getOrElse('examples/lantern')
+    args packs.split(',').collect { file(it.trim()).absolutePath }
+    maxHeapSize = '512m'
+}

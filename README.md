@@ -16,11 +16,17 @@ The mod ID is `shape_shifters_combat`. This build only loads boards, masters and
 
 ## 数据包
 
+**想添加带模型和动画的棋子，可以先试[铜灯精灵](examples/lantern)。** 把 `build/distributions/lantern-battle-pack.zip` 放入 `<世界>/shape_shifters_combat/packs/`。运行中的世界先用 `/combat check` 检查，再用 `/reload` 应用。棋手同意后才会通过当前游戏连接下载并启用。点「对战包」→「管理下载」可以查看和删除闲置副本。缓存保存在游戏目录的 `shape_shifters_combat/downloads/`，进新房时仍需确认。
+
+房主自带包默认关闭。服主在 `config/shape_shifters_combat.json` 开启 `allow_room_packs` 后，好友房和大师房可沿用服务器内容、选用独立包，或在服务器内容上叠加。叠加时可以只排除部分包，不会删除原文件。见[服主操作指南](docs/battle-packs.md)和[模型与动画制作指南](docs/custom-models.md)。
+
+Server owners can place [battle packs](docs/battle-packs.md) in `<world>/shape_shifters_combat/packs/`. Players approve downloads and cached copies for each room. The game stores them in `shape_shifters_combat/downloads/` under the instance directory. Use **Battle Packs → Downloads** to remove unused copies. Optional host uploads are disabled by default. When enabled, the host can keep, replace or customize the server selection for one room. All transfers use the existing game connection. The base mod and its dependencies must already be installed.
+
 默认内容都在 [内置定义](src/main/resources/data/shape_shifters_combat/shape_shifters_combat) 中。服务器或单人世界可以用数据包改属性、新增棋子、编排卡牌和技能效果、调整羁绊与经济。执行 `/reload` 后新开局使用新规则，进行中的棋局保留开局时的数值。服务器会同步定义。复用现有美术时，客户端只需安装模组和前置。
 
 从 [中文编写指南](docs/data-packs.md) 和 [霜铃试炼示例](examples/frostbound) 开始。构建会额外生成 `build/distributions/frostbound-datapack.zip`。仅在启用这个数据包的世界里，首店才会固定出现三枚霜铃狐、一枚霜卫和一枚雪狐。
 
-The server can add forms, abilities, perks and bonds with a [data pack](examples/frostbound). Run `/reload` to apply changes to new matches. Existing matches keep their original rules. New art requires a client resource pack. The optional example changes the opening shop.
+The server can add forms, abilities, perks and bonds with a [data pack](examples/frostbound). Run `/reload` to apply changes to new matches. Existing matches keep their original rules. The optional [Lantern Sprite example](examples/lantern) includes a custom rig, textures and four animations.
 
 ## 语言 / Language
 

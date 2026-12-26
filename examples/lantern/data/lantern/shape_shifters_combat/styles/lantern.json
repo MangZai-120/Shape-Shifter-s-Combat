@@ -1,0 +1,13 @@
+{
+  "preset": "custom",
+  "model": "lantern:pieces/lantern.geo.json",
+  "texture": "lantern:pieces/lantern.png",
+  "glow": "lantern:pieces/lantern_glow.png",
+  "animations": "lantern:pieces/lantern.animation.json",
+  "clips": {
+    "idle": "lantern.idle",
+    "walk": "lantern.walk",
+    "attack": "lantern.attack",
+    "cast": "lantern.cast"
+  }
+}

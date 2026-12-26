@@ -1,0 +1,14 @@
+{
+  "name": { "zh_cn": "铜灯精灵", "en_us": "Copper Lantern Sprite" },
+  "short_name": { "zh_cn": "铜灯", "en_us": "Lantern" },
+  "price": 2,
+  "health": 180,
+  "attack": 20,
+  "range": 2,
+  "attack_interval_steps": 2,
+  "shop_weight": 2,
+  "clan": "shape_shifters_combat:dawn",
+  "role": "shape_shifters_combat:ward",
+  "skill": "lantern:lantern",
+  "style": "lantern:lantern"
+}

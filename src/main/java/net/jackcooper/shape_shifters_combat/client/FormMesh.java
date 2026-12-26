@@ -24,6 +24,7 @@ final class FormMesh {
     private final Part[] roots;
     private final GeoQuad[] faces, luminous;
     private final Identifier glow;
+    private final boolean custom;
     private final Quaternionf rotation = new Quaternionf();
 
     FormMesh(BakedGeoModel model, ResourceManager resources, Identifier glow) {
@@ -31,7 +32,10 @@ final class FormMesh {
         roots = parts(model.topLevelBones(), quads, new ArrayList<>(), 0);
         faces = quads.toArray(GeoQuad[]::new);
         this.glow = glow;
-        luminous = glow == null ? faces : luminousFaces(resources);
+        custom = resources == null;
+        // Private pack textures have already been decoded in memory and do not live in the resource manager.
+        luminous = glow == null || custom ? faces : luminousFaces(resources);
+        if (custom && faces.length == 0) throw new IllegalArgumentException("geometry has no drawable faces");
     }
 
     // Most SSC fullbright layers only contain the eyes. Only discard faces whose entire
@@ -91,7 +95,7 @@ final class FormMesh {
 
     void pose(MatrixStack matrices) {
         var parent = matrices.peek();
-        for (Part root : roots) root.pose(parent, rotation);
+        for (Part root : roots) root.pose(parent, rotation, custom);
     }
 
     void measure(Vector3f min, Vector3f max) {
@@ -165,7 +169,7 @@ final class FormMesh {
             children = parts(bone.getChildBones(), faces, levels, depth + 1);
         }
 
-        void pose(MatrixStack.Entry parent, Quaternionf rotation) {
+        void pose(MatrixStack.Entry parent, Quaternionf rotation, boolean custom) {
             var entry = local.peek();
             var positions = entry.getPositionMatrix().set(parent.getPositionMatrix());
             var directions = entry.getNormalMatrix().set(parent.getNormalMatrix());
@@ -175,11 +179,23 @@ final class FormMesh {
             if (bone.getRotZ() != 0) local.multiply(rotation.rotationZ(bone.getRotZ()));
             if (bone.getRotY() != 0) local.multiply(rotation.rotationY(bone.getRotY()));
             if (bone.getRotX() != 0) local.multiply(rotation.rotationX(bone.getRotX()));
-            RenderUtils.scaleMatrixForBone(local, bone);
+            if (custom) {
+                // A zero scale can hide a limb. MatrixStack.scale takes reciprocals, so use
+                // cofactors for normal directions even when an axis collapses to zero.
+                float x = bone.getScaleX(), y = bone.getScaleY(), z = bone.getScaleZ();
+                positions.scale(x, y, z);
+                if (x != y || x != z) {
+                    float largest = Math.max(y * z, Math.max(x * z, x * y));
+                    if (largest > 0) directions.scale(y * z / largest, x * z / largest, x * y / largest);
+                }
+            } else RenderUtils.scaleMatrixForBone(local, bone);
             RenderUtils.translateAwayFromPivotPoint(local, bone);
             for (Point p : corners) positions.transformPosition(p.local, p.posed);
-            for (Point n : normals) directions.transform(n.local, n.posed);
-            for (Part child : children) child.pose(entry, rotation);
+            for (Point n : normals) {
+                directions.transform(n.local, n.posed);
+                if (custom && n.posed.lengthSquared() > 0) n.posed.normalize();
+            }
+            for (Part child : children) child.pose(entry, rotation, custom);
         }
 
         void measure(Vector3f min, Vector3f max) {

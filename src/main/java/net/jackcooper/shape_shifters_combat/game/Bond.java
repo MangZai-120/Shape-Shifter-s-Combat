@@ -24,7 +24,7 @@ public final class Bond {
         description = d.text("description");
         icon = d.asset("icon");
         String rgb = d.string("color");
-        if (!rgb.matches("#[a-fA-F0-9]{6}")) throw d.error("expected color #RRGGBB");
+        if (!rgb.matches("#[a-fA-F0-9]{6}")) throw d.error("color", "expected color #RRGGBB");
         color = Integer.parseInt(rgb.substring(1), 16);
         List<Tier> entries = new ArrayList<>();
         int previous = 0;

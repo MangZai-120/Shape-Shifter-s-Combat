@@ -1,0 +1,19 @@
+{
+  "name": { "zh_cn": "铜灯护焰", "en_us": "Lantern Ward" },
+  "description": {
+    "zh_cn": "获得自身生命上限 10% 的护盾，持续 3 秒。对目标额外造成 100% 攻击伤害。",
+    "en_us": "Gain a shield equal to 10% of max HP for 3s. Deal 100% ATK as extra damage to the target."
+  },
+  "kind": "custom",
+  "visual": "bubble",
+  "charge": 3,
+  "effects": [
+    {
+      "on": "cast",
+      "actions": [
+        { "op": "shield_percent", "target": "self", "amount": 10, "ticks": 60 },
+        { "op": "damage", "target": "enemy", "amount": 100 }
+      ]
+    }
+  ]
+}

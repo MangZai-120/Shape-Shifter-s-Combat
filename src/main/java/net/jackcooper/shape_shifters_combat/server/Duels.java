@@ -43,6 +43,7 @@ public final class Duels {
 
     public static void register() {
         Friends.register();
+        PackSessions.register();
         registerCommands();
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
             if (hand != Hand.MAIN_HAND || !player.getMainHandStack().isOf(ShapeShiftersCombat.BOARD)
@@ -80,6 +81,7 @@ public final class Duels {
         ServerTickEvents.END_SERVER_TICK.register(Duels::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             UUID id = handler.player.getUuid();
+            PackSessions.remove(id, false);
             leave(handler.player, false);
             cancelInvites(id);
             NEXT_INVITE.remove(id);
@@ -91,7 +93,14 @@ public final class Duels {
             NEXT_INVITE.clear();
             RETRY_AFTER.clear();
             QUEUE.clear();
+            PackSessions.clear();
         });
+    }
+
+    static void reloadWaitingRooms(MinecraftServer server) {
+        for (Room room : ROOMS.values()) {
+            if (room.waiting() && server.getPlayerManager().getPlayer(room.host()) != null) room.choose(null, "");
+        }
     }
 
     public static boolean isPlaying(MasterEntity master) {
@@ -153,7 +162,7 @@ public final class Duels {
             case "queue", "unqueue" -> {
                 if (room.roster.mode != Mode.HALL) return;
                 if (command.action().equals("queue")) {
-                    if (!available(player)) return;
+                    if (!available(player) || !room.admitted(player)) return;
                     QUEUE.join(id, player.getServer().getOverworld().getTime());
                 } else QUEUE.remove(id);
                 room.send(player, false);
@@ -252,7 +261,10 @@ public final class Duels {
         }
         room.leave(id);
         if (room.roster.size() == 0) ROOMS.remove(room.id);
-        if (close) Wire.send(player, room.id, false, null, null, null);
+        if (close) {
+            PackSessions.remove(id, true);
+            Wire.send(player, room.id, false, null, null, null);
+        }
         return 1;
     }
 
@@ -278,7 +290,7 @@ public final class Duels {
                 ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
                 Room room = SEATED.get(id);
                 return player == null || player.isDisconnected() || !player.isAlive() || player.isSpectator()
-                        || room == null || room.roster.mode != Mode.HALL;
+                        || room == null || room.roster.mode != Mode.HALL || !room.admitted(player);
             });
             List<UUID> group = QUEUE.poll(now, MATCH_RANDOM);
             if (!group.isEmpty()) {
@@ -288,11 +300,13 @@ public final class Duels {
                     ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
                     leave(player, false);
                     join(player, match);
+                    PackSessions.offer(player, match);
                 }
                 match.startPublic();
             }
         }
         if (now % 20 == 0) {
+            PackSessions.tick();
             NEXT_INVITE.values().removeIf(until -> until <= now);
             RETRY_AFTER.values().removeIf(until -> until <= now);
         }
@@ -300,6 +314,10 @@ public final class Duels {
             if (!room.tick()) return false;
             // Keep the final standings visible. A new match gets a different room UUID.
             room.roster.ids().forEach(SEATED::remove);
+            room.roster.ids().forEach(id -> {
+                ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+                PackSessions.remove(id, player != null && !room.admitted(player));
+            });
             return true;
         });
         long directoryRevision = -1;
@@ -313,6 +331,8 @@ public final class Duels {
     private static void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registries, environment) -> dispatcher.register(
                 CommandManager.literal("combat")
+                        .then(CommandManager.literal("check").requires(source -> source.hasPermissionLevel(2))
+                                .executes(context -> CombatData.check(context.getSource())))
                         .then(CommandManager.literal("room").executes(context -> {
                             open(context.getSource().getPlayerOrThrow(), null);
                             return 1;

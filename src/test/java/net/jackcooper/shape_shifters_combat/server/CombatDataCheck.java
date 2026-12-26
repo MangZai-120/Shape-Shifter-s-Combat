@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Random;
 import java.util.UUID;
 import net.jackcooper.shape_shifters_combat.Wire;
+import net.jackcooper.shape_shifters_combat.client.CustomModelCheck;
 import net.jackcooper.shape_shifters_combat.game.Board;
 import net.jackcooper.shape_shifters_combat.game.Bond;
 import net.jackcooper.shape_shifters_combat.game.Catalog;
@@ -57,6 +58,10 @@ public final class CombatDataCheck {
         return new Squad(book, name, false, new Random(17), (piece, slot) -> {});
     }
 
+    private static Identifier file(String path) {
+        return new Identifier(MOD + "shape_shifters_combat/" + path + ".json");
+    }
+
     private static void defaults() {
         Catalog base = Catalog.bundled();
         check(base.forms.size() == 29 && base.cards.size() == 21 && base.bonds.size() == 8, "bundled content");
@@ -81,6 +86,124 @@ public final class CombatDataCheck {
         try (var stream = CombatDataCheck.class.getResourceAsStream(path)) {
             check(stream != null, path);
             return JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private static void formFields() {
+        Catalog base = Catalog.bundled();
+        check(!base.requiresPackClient(), "bundled definitions are readable by old clients");
+        for (Form f : base.forms.values()) {
+            check(f.range == f.reach.cells && f.attackIntervalSteps == 3 && f.shopWeight == 1, "legacy defaults " + f.id);
+        }
+        reject("forms/fox", "{\"range\":0}", "range");
+        reject("forms/fox", "{\"range\":9}", "range");
+        reject("forms/fox", "{\"range\":2.5}", "range");
+        reject("forms/fox", "{\"range\":2,\"reach\":\"long\"}", "requires reach ranged");
+        reject("forms/fox", "{\"attack_interval_steps\":0}", "attack_interval_steps");
+        reject("forms/fox", "{\"attack_interval_steps\":21}", "attack_interval_steps");
+        reject("forms/fox", "{\"shop_weight\":0}", "shop_weight");
+        reject("forms/fox", "{\"shop_weight\":10001}", "shop_weight");
+        for (String patch : List.of("{\"range\":1}", "{\"attack_interval_steps\":3}", "{\"shop_weight\":1}")) {
+            var builder = new Catalog.Builder();
+            builder.apply(file("forms/ocelot"), patch);
+            check(builder.build().requiresPackClient(), "explicit defaults still need new decoder " + patch);
+        }
+        var style = new Catalog.Builder();
+        style.apply(file("styles/unassigned"), """
+                {"preset":"custom","model":"test:pieces/cub.geo.json","texture":"test:pieces/cub.png"}
+                """);
+        check(style.build().requiresPackClient(), "even unreferenced custom styles need new clients");
+
+        var builder = new Catalog.Builder();
+        builder.apply(file("forms/ocelot"), "{\"range\":2,\"attack_interval_steps\":1,\"shop_weight\":10000}", "lower.zip");
+        builder.apply(file("forms/fox"), "{\"range\":1}");
+        builder.apply(file("forms/red"), "{\"reach\":\"long\",\"range\":4}");
+        builder.apply(file("forms/new"), """
+                {"name":"new","health":41,"attack":5,"price":1,"range":8,
+                 "skill":"shape_shifters_combat:pounce","style":"shape_shifters_combat:ocelot",
+                 "clan":"shape_shifters_combat:grove","role":"shape_shifters_combat:hunt"}
+                """);
+        Catalog packed = builder.build();
+        check(!packed.encoded.contains("lower.zip"), "pack origin stays on server");
+        Catalog copy = Catalog.decode(packed.encoded);
+        Form cat = copy.forms.get(MOD + "ocelot");
+        check(copy.requiresPackClient() && cat.reach == Form.Reach.RANGED && cat.range == 2
+                && cat.attackIntervalSteps == 1 && cat.shopWeight == 10000, "range-only overlay survives synchronization");
+        check(copy.forms.get(MOD + "new").reach == Form.Reach.LONG
+                && copy.forms.get(MOD + "fox").reach == Form.Reach.MELEE, "infer reach without a preset");
+        var overlay = new Catalog.Builder(packed);
+        overlay.apply(file("forms/ocelot"), "{\"reach\":\"long\"}", "upper.zip");
+        Form changed = overlay.build().forms.get(MOD + "ocelot");
+        check(changed.range == 4 && changed.shopWeight == 10000 && packed.forms.get(MOD + "ocelot").range == 2
+                && base.forms.get(MOD + "ocelot").range == 1, "legacy reach overrides range without changing other editions");
+    }
+
+    private static void origins() {
+        var patches = new Catalog.Builder();
+        patches.apply(file("skills/sonar"), "{\"params\":{\"damage\":1001}}", "lower.zip");
+        patches.apply(file("skills/sonar"), "{\"params\":{\"expose_ticks\":45}}", "upper.zip");
+        try {
+            patches.build();
+            throw new AssertionError("accepted invalid lower-layer skill parameter");
+        } catch (IllegalArgumentException e) {
+            check(e.getMessage().contains("sonar.json.params.damage in lower.zip"), e.getMessage());
+        }
+        patches.apply(file("skills/sonar"), "{\"params\":{\"damage\":90}}", "fix.zip");
+        patches.apply(file("skills/sonar"), """
+                {"effects":[{"on":"attack","actions":[{"op":"summon","form":"shape_shifters_combat:vex","amount":1}]}]}
+                """, "summons.zip");
+        Catalog server = patches.build();
+        var overlay = new Catalog.Builder(server);
+        overlay.apply(file("skills/sonar"), "{\"charge\":4}", "room.zip");
+        overlay.apply(file("forms/vex"), "{\"enabled\":false}", "room.zip");
+        overlay.apply(file("skills/call_vex"), "{\"summon\":\"shape_shifters_combat:wolf_pup\"}", "room.zip");
+        try {
+            overlay.build();
+            throw new AssertionError("accepted missing summon in inherited effect");
+        } catch (IllegalArgumentException e) {
+            check(e.getMessage().contains("sonar.json.effects[0].actions[0].form in summons.zip"), e.getMessage());
+        }
+    }
+
+    private static void weightedShop() {
+        Catalog base = Catalog.bundled();
+        Random reference = new Random(17);
+        Squad team = team(base, "legacy");
+        Form[] expected = new Form[Board.SHOP_SIZE];
+        for (int i = 0; i < expected.length; i++) {
+            int tier = base.rules.shopTier(team.level, reference.nextInt(100));
+            var pool = base.recruits(tier);
+            expected[i] = pool.get(reference.nextInt(pool.size()));
+        }
+        for (int i = 0; i < base.opening.size(); i++) {
+            var pool = base.opening.get(i);
+            expected[i] = pool.get(reference.nextInt(pool.size()));
+        }
+        check(List.of(team.shop).equals(List.of(expected)) && team.random.nextLong() == reference.nextLong(),
+                "legacy shop sequence and random cursor");
+
+        var builder = new Catalog.Builder();
+        builder.apply(file("forms/axolotl"), "{\"shop_weight\":5}");
+        Catalog weighted = builder.build();
+        var tier = weighted.recruits(1);
+        int total = tier.size() + 4;
+        Random rolls = new Random(0) {
+            int cursor;
+            @Override public int nextInt(int bound) {
+                check(bound == total, "one roll over weighted tier");
+                return cursor++;
+            }
+        };
+        for (Form form : tier) {
+            int weight = form.id.equals(MOD + "axolotl") ? 5 : 1;
+            for (int i = 0; i < weight; i++) check(weighted.rollRecruit(1, rolls) == form, "weighted interval " + form.id);
+        }
+        for (int seed = 0; seed < 16; seed++) {
+            Squad original = new Squad(base, "base", false, new Random(seed), (p, slot) -> {});
+            Squad custom = new Squad(weighted, "custom", false, new Random(seed), (p, slot) -> {});
+            for (int i = 0; i < base.opening.size(); i++) {
+                check(original.shop[i].id.equals(custom.shop[i].id), "explicit opening lists remain uniform");
+            }
         }
     }
 
@@ -151,6 +274,33 @@ public final class CombatDataCheck {
         check(Battle.preview(team).get(1).max() == 187, "custom tier");
     }
 
+    private static void lantern(Path data) throws IOException {
+        Catalog book = sample(data).build();
+        Squad player = team(book, "lantern"), opponent = team(book, "target");
+        Form lantern = book.forms.get("lantern:lantern");
+        check(book.requiresPackClient() && lantern.style.custom() && lantern.range == 2
+                && lantern.shopWeight == 2 && lantern.attackIntervalSteps == 2, "lantern pack bindings");
+        check(player.shop[3].id.equals(MOD + "ocelot") && player.shop[4].id.equals(MOD + "allay"), "lantern shop supports");
+        UUID id = UUID.randomUUID();
+        for (int slot = 0; slot < 3; slot++) player.trade(new Wire.Command(id, "buy", slot, 0, lantern.id));
+        player.act(new Wire.Command(id, "move", Board.HOME, 15, ""), 1);
+        Piece promoted = player.slots[15];
+        check(player.coins == 6 && promoted.equals(new Piece(lantern, 2)) && promoted.hp() == 310 && promoted.power() == 34,
+                "first three offers promote the sprite");
+        opponent.slots[15] = new Piece(book.forms.get(MOD + "orcafis"), 1);
+        Battle fight = new Battle(new Squad[]{player, opponent}, 0, 1, false);
+        Random order = fixedOrder();
+        for (int step = 1; step <= 5; step++) {
+            fight.step(order);
+            Wire.Unit sprite = fight.view(0).get(0);
+            check((sprite.aim() >= 0) == (step % 2 == 1) && sprite.skill() == (step == 5),
+                    "lantern attacks on steps 1, 3 and 5, casting on 5");
+        }
+        var units = fight.view(0);
+        check(units.get(1).hp() == 320 - 4 * 34 && units.get(0).shield() == 31 - 14,
+                "lantern skill adds one hit and shields the return attack");
+    }
+
     private static void battle(Catalog book) {
         Squad left = team(book, "one"), right = team(book, "two");
         left.slots[15] = new Piece(book.forms.get(GUARD), 2);
@@ -214,6 +364,83 @@ public final class CombatDataCheck {
         return new Random(0) {
             @Override public int nextInt(int bound) { return bound - 1; }
         };
+    }
+
+    private static Battle duel(Catalog book, String attacker, String defender) {
+        Squad a = team(book, "a"), b = team(book, "b");
+        a.slots[0] = new Piece(book.forms.get(MOD + attacker), 1);
+        b.slots[0] = new Piece(book.forms.get(MOD + defender), 1);
+        return new Battle(new Squad[]{a, b}, 0, 1, false);
+    }
+
+    private static void timingAndBurn() {
+        var builder = new Catalog.Builder();
+        builder.apply(file("forms/ocelot"), "{\"attack\":1,\"range\":8,\"attack_interval_steps\":1}");
+        builder.apply(file("forms/orcafis"), "{\"health\":5000,\"range\":8,\"attack_interval_steps\":20}");
+        Battle fast = duel(builder.build(), "ocelot", "orcafis");
+        var order = fixedOrder();
+        for (int step = 1; step <= 21; step++) {
+            fast.step(order);
+            var units = fast.view(0);
+            check(units.get(0).aim() == Board.mirror(0) && units.get(0).cell() == 0, "attack every step at maximum range");
+            check(units.get(1).aim() == (step == 1 || step == 21 ? 0 : -1), "twenty-step interval at " + step);
+        }
+        builder.apply(file("forms/red"), "{\"attack\":1,\"range\":8}");
+        for (int burn : new int[]{0, 1}) {
+            builder.apply(file("rules"), "{\"burn_percent\":" + burn + "}");
+            Battle battle = duel(builder.build(), "red", "orcafis");
+            battle.step(order);
+            var first = battle.view(0).get(1);
+            check(first.hp() == 4999 && first.burnTicks() == 40, "ordinary fire hit still ignites");
+            battle.step(order);
+            check(battle.view(0).get(1).hp() == first.hp(), "no early burn tick");
+            battle.step(order);
+            var tick = battle.view(0).get(1);
+            check(tick.burnTicks() == 20 && tick.hp() == first.hp() - burn, "zero damage or positive burn floor");
+            battle.step(order);
+            check(battle.view(0).get(0).aim() == Board.mirror(0), "default attack interval remains three steps");
+        }
+    }
+
+    private static void healingTargets() {
+        var builder = new Catalog.Builder();
+        builder.apply(file("forms/ocelot"), "{\"range\":8}");
+        builder.apply(file("skills/pounce"), """
+                {"effects":[{"on":"start","actions":[{"op":"damage","target":"self","amount":100}]}]}
+                """);
+        builder.apply(file("skills/mend"), """
+                {"params":{"heal":100},"effects":[
+                 {"on":"passive","actions":[{"op":"charge","amount":2}]},
+                 {"on":"cast","actions":[{"op":"damage","target":"nearby_enemies","radius":8,"amount":100},
+                                       {"op":"summon","target":"enemy","form":"shape_shifters_combat:vex","amount":1}]},
+                 {"on":"attack","actions":[{"op":"summon","target":"self","form":"shape_shifters_combat:wolf_pup","amount":1}]}]}
+                """);
+        Catalog book = builder.build();
+        Squad a = team(book, "healer"), b = team(book, "enemy");
+        a.slots[0] = new Piece(book.forms.get(MOD + "allay"), 1);
+        a.slots[1] = new Piece(book.forms.get(MOD + "ocelot"), 1);
+        b.slots[0] = new Piece(book.forms.get(MOD + "orcafis"), 1);
+        Battle battle = new Battle(new Squad[]{a, b}, 0, 1, false);
+        var order = fixedOrder();
+        battle.step(order);
+        var first = battle.view(0);
+        check(first.get(0).healing() && first.get(0).skill() && first.get(0).aim() == 1, "charged heal targets the ally");
+        check(first.get(2).hp() == first.get(2).max() - a.slots[1].power(), "heal supplies no hostile splash center");
+        check(first.size() == 4 && first.get(3).piece().form().id.equals(MOD + "wolf_pup")
+                && Board.distance(first.get(3).cell(), 1) == 1, "only the self-centered summon appears");
+        battle.step(order);
+        var second = battle.view(0);
+        check(second.get(3).aim() < 0 && second.get(1).hp() == first.get(1).hp(), "pup never pursues a healed ally");
+
+        builder.apply(file("skills/sonar"), """
+                {"effects":[{"on":"kill","actions":[{"op":"summon","target":"enemy","form":"shape_shifters_combat:vex","amount":1}]}]}
+                """);
+        builder.apply(file("forms/bat"), "{\"range\":8,\"attack\":1000}");
+        Battle kill = duel(builder.build(), "bat", "orcafis");
+        kill.step(order);
+        var result = kill.view(0);
+        check(result.size() == 3 && result.get(1).hp() == 0 && result.get(2).cell() == Board.mirror(0),
+                "a defeated enemy remains a valid summon center");
     }
 
     private static void lethalRetaliation() {
@@ -658,6 +885,12 @@ public final class CombatDataCheck {
     public static void main(String[] args) throws IOException {
         check(language("en_us").keySet().equals(language("zh_cn").keySet()), "English and Chinese translation keys");
         defaults();
+        formFields();
+        origins();
+        weightedShop();
+        timingAndBurn();
+        healingTargets();
+        System.out.println("Pack origins, range, attack timing, shop weights, burn and healing target checks passed.");
         VillageMasterCheck.run();
         interest();
         System.out.println("Interest tiers, stacking, shop spending, round rewards and overrides passed.");
@@ -672,6 +905,10 @@ public final class CombatDataCheck {
         crowdedFront();
         summonsKeepFighting();
         Path path = Path.of(args[0]);
+        Path lanternData = Path.of(args[1]);
+        lantern(lanternData);
+        CustomModelCheck.run(lanternData.getParent());
+        PackDistributionCheck.run(lanternData.getParent());
         var builder = sample(path);
         Catalog pack = builder.build();
         shop(pack);

@@ -40,10 +40,13 @@ final class Room {
     private final Map<UUID, Notice> notices = new HashMap<>();
     private final Map<UUID, Query> queries = new HashMap<>();
     private Match match;
+    private PackStack.Selection selected;
+    private String packOwner = "";
     private final Map<UUID, Delivery> delivered = new HashMap<>();
 
     Room(MinecraftServer server, Mode mode, MasterEntity master) {
         this.server = server;
+        selected = CombatData.forServer(server).server;
         roster = new RoomRoster(mode);
         this.masterId = master == null ? null : master.getUuid();
     }
@@ -54,6 +57,39 @@ final class Room {
 
     boolean waiting() {
         return match == null;
+    }
+
+    PackStack.Selection content() { return selected; }
+    String packOwner() { return packOwner; }
+
+    boolean canChoose(ServerPlayerEntity player) {
+        return waiting() && roster.privateRoom() && !roster.counting() && host().equals(player.getUuid());
+    }
+
+    void choose(PackStack.Selection selection, String owner) {
+        if (!waiting()) return;
+        selected = selection == null ? CombatData.forServer(server).server : selection;
+        packOwner = owner;
+        roster.resetReady();
+        for (UUID id : roster.ids()) {
+            Duels.QUEUE.remove(id);
+            PackSessions.remove(id, false);
+            notice(id, Text.translatable("shape_shifters_combat.sync.changed"));
+        }
+        broadcast(null);
+    }
+
+    boolean admitted(ServerPlayerEntity player) {
+        return (match != null || CombatData.forServer(server).error.isEmpty()) && PackSessions.ready(player, this);
+    }
+
+    private boolean allReady() {
+        if (PackSessions.changing(host())) return false;
+        for (UUID id : roster.ids()) {
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
+            if (player == null || !admitted(player)) return false;
+        }
+        return true;
     }
 
     void join(ServerPlayerEntity player) {
@@ -74,18 +110,24 @@ final class Room {
         } else if (transfer) {
             invitations.clear();
             notice(host(), Text.translatable("shape_shifters_combat.lobby.host"));
+            if (!packOwner.isEmpty()) {
+                choose(null, "");
+                return;
+            }
         }
         broadcast(null);
     }
 
     boolean confirm(ServerPlayerEntity player, int revision) {
-        if (!waiting() || !roster.confirm(player.getUuid(), revision, now())) return false;
+        if (!waiting() || !allReady() || !roster.confirm(player.getUuid(), revision, now())) return false;
         notices.clear();
         broadcast(null);
         return true;
     }
 
     void ready(UUID player, int revision) {
+        ServerPlayerEntity member = server.getPlayerManager().getPlayer(player);
+        if (member == null || !admitted(member)) return;
         if (!waiting() || !roster.readyGuest(player, revision)) return;
         notices.remove(player);
         broadcast(null);
@@ -112,7 +154,7 @@ final class Room {
 
     private void start() {
         List<ServerPlayerEntity> players = onlineMembers();
-        if (players.size() != roster.size()) {
+        if (players.size() != roster.size() || !allReady()) {
             roster.cancel(host());
             broadcast(null);
             return;
@@ -120,12 +162,12 @@ final class Room {
         invitations.clear();
         notices.clear();
         queries.clear();
-        match = new Match(players, CombatData.forServer(server), roster.settings(), roster.mode == Mode.MASTER);
+        match = new Match(players, selected.catalog(), roster.settings(), roster.mode == Mode.MASTER);
         broadcastGame(players, true);
     }
 
     void play(ServerPlayerEntity player, Wire.Command command) {
-        if (match != null && match.command(player.getUuid(), command)) send(player, false);
+        if (match != null && admitted(player) && match.command(player.getUuid(), command)) send(player, false);
     }
 
     void manage(ServerPlayerEntity player, Wire.Command cmd) {
@@ -166,6 +208,7 @@ final class Room {
         }
         if (!match.promotions.isEmpty()) {
             for (ServerPlayerEntity player : onlineMembers()) {
+                if (!admitted(player)) continue;
                 var shown = match.promotionsFor(match.seatOf(player.getUuid()));
                 if (!shown.isEmpty()) Wire.sendPromotions(player, id, shown);
             }
@@ -179,8 +222,10 @@ final class Room {
     }
 
     void send(ServerPlayerEntity player, boolean open) {
+        PackSessions.offer(player, this);
         if (match == null) sendLobby(player, open, -1);
-        else sendGame(player, open, match.view(player.getUuid()));
+        else if (admitted(player)) sendGame(player, open, match.view(player.getUuid()));
+        else if (open) PackSessions.reopen(player);
     }
 
     void refreshLobby(long directoryRevision) {
@@ -198,6 +243,7 @@ final class Room {
     }
 
     private void sendGame(ServerPlayerEntity player, boolean open, Wire.View view) {
+        if (!admitted(player)) return;
         UUID viewer = player.getUuid();
         Delivery last = delivered.get(viewer);
         Catalog initial = initialCatalog(player, match.catalog, last);
@@ -209,13 +255,18 @@ final class Room {
     }
 
     private void sendLobby(ServerPlayerEntity player, boolean open, long directoryRevision) {
+        PackSessions.offer(player, this);
         UUID viewer = player.getUuid();
-        Catalog book = CombatData.forServer(server);
+        boolean allowed = admitted(player);
+        Catalog book = allowed ? selected.catalog() : Catalog.bundled();
         Delivery last = delivered.get(viewer);
         Catalog initial = initialCatalog(player, book, last);
         long now = now();
         Notice note = notices.get(viewer);
         Text message = note != null && note.expires() > now ? note.text() : Text.empty();
+        if (!allowed) message = CombatData.forServer(server).error.isEmpty() ? PackSessions.issue(player)
+                : Text.translatable("shape_shifters_combat.sync.invalid");
+        else if (isWaitingForPacks(viewer)) message = Text.translatable("shape_shifters_combat.sync.wait");
         // Explicit actions and room-local invitations always rebuild the viewer's page.
         // Only periodic refreshes can reuse a page. Counts and notices still advance.
         boolean periodic = directoryRevision >= 0;
@@ -229,6 +280,10 @@ final class Room {
             Wire.send(player, id, open, lobby, null, initial);
         }
         delivered.put(viewer, new Delivery(player.networkHandler, book, lobby, revision));
+    }
+
+    private boolean isWaitingForPacks(UUID viewer) {
+        return selected.requiresClient() && viewer.equals(host()) && !allReady();
     }
 
     private Wire.Directory directory(ServerPlayerEntity viewer, long now) {

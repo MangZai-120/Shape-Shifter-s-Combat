@@ -1,5 +1,7 @@
 # 幻形者大战数据包编写指南
 
+**服主快速入口**　只改玩法可以继续用世界数据包。要给棋子加自己的模型、贴图和动画，请先看[对战包安装、同步与管理](battle-packs.md)、[自制模型与动画](custom-models.md)和[铜灯精灵示例](../examples/lantern)。
+
 适用于 Minecraft Java 1.20.1、Fabric、幻形者大战 1.1.3。服务器和每位玩家都需要这一版模组以及前置。数据包放在服务器世界中，单人游戏放在对应存档中。服主修改平衡、添加棋子或设计加成卡时，无须重新编译模组。
 
 ## 先试一盘
@@ -48,7 +50,9 @@
 
 相同 ID 按数据包优先级从低到高覆盖顶层字段，省略的字段保留。技能种类不变时，`params` 按参数名逐个合并。数组和其他嵌套对象整体替换，例如更改一个动作时要写完整 `effects` 数组。用 `null` 清掉可选字段，用 `{"enabled":false}` 移除整条定义。移除前检查首店、费用池和其他定义的引用。全局规则文件必须存在。
 
-所有定义一起校验。加载失败时，模组在日志中写出出错位置，保留最近一次有效内容。首次启动时若外部数据错误，则用内置默认值。排错请搜索 `Rejected combat data`，尤其留意名称拼错、三选一余量不足、无效费用池、错误召唤目标和描述参数。Minecraft 本身完成了重载也要检查这条日志。
+所有定义一起校验。加载失败时，模组在日志中写出出错位置并保留最近一次有效内容。首次启动时若数据错误，先修复并成功重载才能开局。排错请搜索 `Rejected combat data`，尤其留意名称拼错、三选一余量不足、无效费用池、错误召唤目标和描述参数。Minecraft 本身完成了重载也要检查这条日志。
+
+多包叠加时，先看报错中的文件名、字段和包名。例如 `skills/sonar.json.params.damage in lower.zip` 指向 `lower.zip` 中的 `params.damage`。即使高优先级的包随后改过同一技能的 `expose_ticks`，仍应回到前一个包修正伤害数值。数组下标从 0 开始，`effects[1].actions[0].form` 指第二条效果中第一个动作的召唤物 ID。若刚排除了一个包，还要确认它提供的棋子、技能、羁绊或外观有没有被保留的包引用。
 
 ## 新增棋子
 
@@ -68,12 +72,23 @@
 }
 ```
 
-- 费用 `price` 取 1 至 4，自动进入对应费用池，电脑棋手也能购买。0 费专供召唤物，必须配 0 充能的被动技能。可招募棋子使用充能技能或零充能的首击技能 `exchange`。
-- `health` 取 1 至 5000，`attack` 取 1 至 2000。星级倍率先四舍五入，羁绊和卡牌再按整数结算。射程 `melee`、`ranged`、`long` 分别为 1、3、4 格。
+- 费用 `price` 取 1 至 4，自动进入对应费用池，电脑棋手也能购买。0 费专供召唤物，必须配 `pack_bite` 或 `vex_strike` 类型的零充能技能。可招募棋子使用充能技能或零充能的首击技能 `exchange`。
+- `health` 取 1 至 5000，`attack` 取 1 至 2000。星级倍率先四舍五入，羁绊和卡牌再按整数结算。
+- 射程可用 `range` 精确指定 1 至 8 格。1 格为近战，2 至 3 格为远程，4 至 8 格为超远程。旧写法 `reach` 仍可用，`melee`、`ranged`、`long` 分别取 1、3、4 格。新棋子至少填一项。用 `{"range":2}` 覆盖旧棋子会自动改成远程。后续单写 `{"reach":"long"}` 会将射程改成 4 格。同一文件同时填写两项时，格数与类型必须一致。
+- `attack_interval_steps` 为两次出手相隔的战斗步数，取 1 至 20，默认 3。若第一步已能攻击，填 2 就会在第 1、3、5 步出手。正常服速下，标准速度每步 0.5 秒，双倍速度每步 0.25 秒。移动、定身和失去目标都可能推迟下一次出手。治疗出手也使用此间隔。
+- `shop_weight` 是同费用内的招募权重，取 1 至 10000，默认 1。随机格先按 `shop_chances` 抽费用，再按权重抽棋子。若同费用只有三种棋子，权重为 2、1、1，抽中这个费用后，三者分别有 50%、25%、25% 的机会出现。`opening_shop` 指定的格子始终在各自的列表内等概率抽取。
 - `clan` 与 `role` 是两个不同羁绊。相同形态只计一次，备战区与召唤物不计。同一羁绊只取已达到的最高档，不累加低档。新增羁绊超过八个时，在羁绊栏滚轮翻页。
 - `skill` 和 `style` 分开选择。林影外观像豹猫，技能沿用契灵的闪现背刺。改成 `shape_shifters_combat:pack` 就能召唤小狼。复制某个技能定义到新 ID 可单独修改其倍率。
 - `grade` 可选，最多三个字符。商店与详情显示该品级，例如森冠鹿的 `S`。费用、概率和星级独立配置。
 - `short_name` 可选，供备战区等有限空间使用。名字和说明可写普通字符串、中英文字典或 `{"key":"my_pack.form.shadow"}`。使用自定义翻译键时，客户端资源包需要提供对应语言文件。
+
+### 用铜灯精灵验证出手与合星
+
+[铜灯精灵示例](../examples/lantern) 把 [棋子](../examples/lantern/data/lantern/shape_shifters_combat/forms/lantern.json)、[技能](../examples/lantern/data/lantern/shape_shifters_combat/skills/lantern.json) 和 [外观](../examples/lantern/data/lantern/shape_shifters_combat/styles/lantern.json) 放在三个目录中，三者都使用 `lantern:lantern`。复制时也要带上 `assets/lantern/pieces/` 下的模型、贴图、发光层和动画。
+
+1. 只启用这个示例时，[首店](../examples/lantern/data/shape_shifters_combat/shape_shifters_combat/rules.json) 前三格固定为铜灯精灵，后两格依次是豹猫、悦灵。花 6 金锭买前三格即合成二星。调试结束后可以从自己的包里删去这份 `rules.json`，铜灯精灵仍以权重 2 进入普通 2 费池。
+2. 铜灯精灵一星有 180 生命、20 攻击，二星有 310 生命、34 攻击。将它放在离敌人两格的位置，观察远程普攻。它每两步出手一次，每第三次出手施放一次「铜灯护焰」。
+3. 在没有额外加成、减伤或敌方护盾时，二星施法先给自己 31 点护盾，持续 3 秒，再对同一目标造成 34 点技能伤害和 34 点普攻伤害。自定义 `cast` 动作跟随这次施法播放。
 
 ## 新增增益卡和组合效果
 
@@ -143,6 +158,8 @@
 
 `passive` 和 `start` 只接受前四个触发者字段。战斗动作的 `target` 可选 `self` 自身、`enemy` 本次敌人、`lowest_ally` 生命比例最低的己方存活棋子（含自己）、`all_allies` 全体己方、`all_enemies` 全体敌方、`nearby_allies` 自身及周围存活队友、`nearby_enemies` 本次目标及其周围的敌人。后两种接受 `radius`，默认 1。伤害和负面状态默认给敌人，其他动作默认给自己。没有有效目标时跳过对应动作。
 
+以悦灵为例，治疗队友时也会触发 `attack`，充能满时同时触发 `cast`。这次出手没有敌方目标，`enemy` 和 `nearby_enemies` 动作跳过。以自身为中心召唤的小狼仍会出现，并自行寻找敌人。若在 `kill` 事件中用 `enemy` 指定召唤中心，则使用敌人倒下的格子。
+
 ### 动作
 
 | op | amount 的含义 |
@@ -190,8 +207,9 @@
 路径以点分隔，数组从 0 开始，也能写 `rules.shield_ticks` 等规则参数。以 `_ticks`、`.ticks` 或 `:seconds` 结尾会将刻数换算成秒。引用的字段必须存在并且是整数。若重新设计整张卡的效果，记得一并替换原说明及其参数。
 
 - 直接引用已有 `style` 时，棋手只需装好依赖。可参考 [原版恼鬼](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/vex.json)、[SSC 雪狐](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/snow.json)、[SSCA 树妖](../src/main/resources/data/shape_shifters_combat/shape_shifters_combat/styles/bough.json)。
-- 新外观复制最接近的预设。保留 `preset` 对应的骨架和渲染方式。`model` 指向 SSC 格式的模型配置 JSON，配置中再指向几何模型和纹理。可用 `texture` 覆盖贴图。动作组选 `axolotl`、`feral`、`bat`、`allay`、`addon_allay`、`spider`、`deer` 或 `blockbench`。前七组可分别指定 `idle`、`walk`、`attack`、`cast` 动作 ID，Blockbench 使用模型配置里的动画文件。
-- `voice` 填音效事件 ID，`pitch` 取 0.1 至 2。图标填物品 ID。新美术、声音和翻译文件放在客户端资源包的 `assets` 目录。无法加载模型时使用原版恼鬼并在客户端日志记录路径，找不到叫声时使用海豚声。装好资源后按 F3+T 刷新。
+- 新外观使用 `preset: custom`。直接填 `model` 和 `texture` 即可制作静态棋子，需要动作时再填 `animations` 和 `clips`。自制美术放在对战包的 `assets/<命名空间>/pieces/` 下。服务器和客户端都要校验通过，客机缺包或未同意时不能参战。
+- 原有 SSC 外观配置仍可通过普通世界数据包复用。其 `model` 指向 SSC 模型描述文件，动作组选 `axolotl`、`feral`、`bat`、`allay`、`addon_allay`、`spider`、`deer` 或 `blockbench`。前七组可分别指定 `idle`、`walk`、`attack`、`cast` 动作 ID。旧预设缺失时的替代模型只适用于原有加载路径。
+- `voice` 填客户端已有的音效事件 ID，`pitch` 取 0.1 至 2。图标填物品 ID。额外音频或翻译仍应由一般客户端资源包提供，棋盘专用包不会替换全局音乐和翻译。
 - 引用不存在的外观 ID 属于数据错误。已配置外观但客户端少了对应文件才使用替代模型。
 
 ## 平衡和联机
@@ -210,7 +228,7 @@
 | loss_damage、draw_damage、damage_interval | 战败和平局基础扣血、每多少回合再加一点。战败另加敌方存活的正式棋子数 |
 | shop_chances | 六行依次为 1 至 6 级，四列依次为 1 至 4 费。每行四个整数合计 100 |
 | opening_shop | 开局前 0 至 5 个商店格各自的保底形态 ID 列表。未指定的格子照常随机 |
-| shield_ticks、root_immunity_ticks、exposed_percent、burn_percent | 默认护盾时长、定身保护时长、易伤增幅、每秒灼烧伤害相对攻击的倍率 |
+| shield_ticks、root_immunity_ticks、exposed_percent、burn_percent | 默认护盾时长、定身保护时长、易伤增幅、每秒灼烧伤害相对攻击的百分比。将 `burn_percent` 设为 0 时保留灼烧状态并关闭每秒伤害。设为正数时每次灼烧的基础伤害至少为 1 |
 
 换轮时，基础利息和卡牌利息都按发放新一轮收入前的金锭余额计算，未满一档的部分舍去。交战期间的买卖会改变余额。默认规则下，持有「积少成多」并剩余 29 金锭时，本轮利息为 4 + 2 = 6 金锭。即使换轮时「金脉」再给 1 金锭，也不会提前进入 30 金锭档。
 

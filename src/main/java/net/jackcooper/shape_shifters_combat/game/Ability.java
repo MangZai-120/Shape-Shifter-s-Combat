@@ -23,9 +23,9 @@ public final class Ability {
         boolean passive = kind == Form.Skill.PACK_BITE || kind == Form.Skill.VEX_STRIKE || kind == Form.Skill.EXCHANGE;
         charge = d.integer("charge", passive ? 0 : 2, passive ? 0 : 32);
         effects = Effect.read(d);
-        if (kind == Form.Skill.CUSTOM && effects.isEmpty()) throw d.error("custom skill needs effects");
+        if (kind == Form.Skill.CUSTOM && effects.isEmpty()) throw d.error("effects", "custom skill needs effects");
         boolean calls = kind == Form.Skill.PACK || kind == Form.Skill.CALL_VEX;
-        if (calls != d.has("summon")) throw d.error("only pack and call_vex require a summon ID");
+        if (calls != d.has("summon")) throw d.error("summon", "only pack and call_vex require a summon ID");
         summon = calls ? d.id("summon") : null;
         Map<String, Integer> values = new HashMap<>();
         if (!kind.fields.isEmpty() || d.has("params")) {
@@ -43,7 +43,8 @@ public final class Ability {
             }
         }
         params = Map.copyOf(values);
-        if (kind == Form.Skill.RING && get("duration_ticks") > get("max_ticks")) throw d.error("ring duration exceeds max_ticks");
+        if (kind == Form.Skill.RING && get("duration_ticks") > get("max_ticks"))
+            throw d.error("params.duration_ticks", "ring duration exceeds max_ticks");
     }
 
     public int get(String key) { return params.get(key); }

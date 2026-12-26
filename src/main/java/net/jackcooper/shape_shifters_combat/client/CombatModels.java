@@ -4,7 +4,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import net.jackcooper.shape_shifters_combat.game.Catalog;
+import net.jackcooper.shape_shifters_combat.game.CustomModels;
 import net.jackcooper.shape_shifters_combat.game.Form;
+import net.jackcooper.shape_shifters_combat.game.Style;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.model.Dilation;
@@ -23,8 +26,10 @@ import org.joml.Vector3f;
 import org.slf4j.LoggerFactory;
 import software.bernie.geckolib.cache.object.GeoBone;
 import software.bernie.geckolib.loading.FileLoader;
+import software.bernie.geckolib.loading.json.raw.Model;
 import software.bernie.geckolib.loading.object.BakedModelFactory;
 import software.bernie.geckolib.loading.object.GeometryTree;
+import software.bernie.geckolib.util.JsonUtil;
 
 final class CombatModels {
     private static final Identifier SKIN = new Identifier("shape-shifter-curse", "textures/entity/base_player/ssc_base_skin.png");
@@ -48,10 +53,37 @@ final class CombatModels {
     }
 
     static void clear() {
+        BoardTextures.clear();
+        clearModels();
+    }
+
+    private static void clearModels() {
         MODELS.clear();
         MISSING.clear();
         FormMotion.clear();
         FormVoice.clear();
+    }
+
+    /** Validate and bake before publishing. A rejected pack must not replace the active board. */
+    static void activate(Catalog catalog, CustomModels checked) {
+        var textures = BoardTextures.aliases(checked);
+        Map<Style, CombatModels> byStyle = new HashMap<>();
+        Map<Form, CombatModels> staged = new HashMap<>();
+        for (Form form : catalog.forms.values()) {
+            if (!form.style.custom()) continue;
+            if (MinecraftClient.getInstance().getSoundManager().get(form.style.voice()) == null)
+                throw new IllegalArgumentException(form.id + " — missing voice " + form.style.voice());
+            try {
+                staged.put(form, byStyle.computeIfAbsent(form.style, style -> new CombatModels(form, checked, textures)));
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("Form " + form.id + " — cannot bake " + form.style.model()
+                        + (form.style.animations() == null ? "" : " with " + form.style.animations())
+                        + ": " + e.getMessage(), e);
+            }
+        }
+        BoardTextures.install(checked, textures);
+        clearModels();
+        MODELS.putAll(staged);
     }
 
     static void preview(DrawContext ctx, Form form, float x, float y, float size, float yaw, float time) {
@@ -71,9 +103,15 @@ final class CombatModels {
             return;
         }
         CombatModels rig = MODELS.get(form);
+        if (rig == null && form.style.custom()) {
+            // A stale screen can outlive its catalog during disconnect or pack replacement.
+            if (MISSING.add(form)) LoggerFactory.getLogger("shape_shifters_combat").warn(
+                    "Skipping inactive board model {} for {}", form.style.model(), form.id);
+            return;
+        }
         if (rig == null && !MISSING.contains(form)) {
             try {
-                rig = new CombatModels(form);
+                rig = new CombatModels(form, null, Map.of());
                 MODELS.put(form, rig);
             } catch (RuntimeException error) {
                 MISSING.add(form);
@@ -109,31 +147,48 @@ final class CombatModels {
         m.pop();
     }
 
-    private CombatModels(Form form) {
-        var resources = MinecraftClient.getInstance().getResourceManager();
-        assets = FormAssets.load(resources, form);
-        if (resources.getResource(assets.texture()).isEmpty()) throw new IllegalStateException("Missing " + assets.texture());
-        // GeckoLib's global baked model belongs to the real players. Keep a private rig for the board.
-        var tree = GeometryTree.fromModel(FileLoader.loadModelFile(assets.model(), resources));
-        var model = BakedModelFactory.getForNamespace(assets.model().getNamespace()).constructGeoModel(tree);
+    private CombatModels(Form form, CustomModels checked, Map<Identifier, Identifier> textures) {
+        var resources = checked == null ? MinecraftClient.getInstance().getResourceManager() : null;
+        GeometryTree tree;
+        BakedModelFactory factory;
+        if (checked == null) {
+            assets = FormAssets.load(resources, form);
+            if (resources.getResource(assets.texture()).isEmpty()) throw new IllegalStateException("Missing " + assets.texture());
+            tree = GeometryTree.fromModel(FileLoader.loadModelFile(assets.model(), resources));
+            factory = BakedModelFactory.getForNamespace(assets.model().getNamespace());
+        } else {
+            assets = FormAssets.custom(form.style, textures);
+            tree = GeometryTree.fromModel(JsonUtil.GEO_GSON.fromJson(checked.model(form.style), Model.class));
+            // A pack's namespace must never select another mod's model factory.
+            factory = BakedModelFactory.DEFAULT_FACTORY;
+        }
+        var model = factory.constructGeoModel(tree);
         model.topLevelBones().forEach(this::index);
         mesh = new FormMesh(model, resources, assets.glow());
         player = form.look == Form.Look.ALLAY || form.look == Form.Look.CRYSTAL || form.look == Form.Look.FALLEN
                 ? PlayerEntityModel.getTexturedModelData(Dilation.NONE, false).getRoot().createPart(64, 64) : null;
-        blockbench = assets.animations() == null ? null : new BlockbenchMotion(form, resources, assets.animations(), bones);
-        motion = blockbench == null ? new FormMotion(form, assets, bones) : null;
+        if (checked == null) {
+            blockbench = assets.animations() == null ? null : new BlockbenchMotion(form, resources, assets.animations(), bones);
+            motion = blockbench == null ? new FormMotion(form, assets, bones) : null;
+        } else {
+            blockbench = assets.animations() == null ? null :
+                    new BlockbenchMotion(form, checked.animations(form.style), assets.animations(), bones);
+            motion = null;
+        }
         // Measure the standing pose once. Re-fitting on every render would cancel breathing and jumps.
         MatrixStack standing = new MatrixStack();
         pose(standing, 0, 0, 0, -1, false, 0);
         mesh.pose(standing);
         mesh.measure(min, max);
-        if (!min.isFinite() || !max.isFinite()) throw new IllegalStateException("Empty SSC geometry " + assets.model());
+        if (!min.isFinite() || !max.isFinite()) throw new IllegalStateException("Invalid geometry " + assets.model());
         float span = Math.max(max.x - min.x, max.z - min.z);
         // The hatchling rests with its neck folded above the origin. Centering its long
         // trailing fluke would shift the torso off the hex and send a bite beyond its target.
         boolean hatchling = form.look == Form.Look.ORCAFIS;
         height = Math.max(max.y - min.y, span * (hatchling ? .9f : .76f));
         centerZ = hatchling ? 0 : (min.z + max.z) * .5f;
+        if (checked != null && (!Float.isFinite(height) || height < .0001f || !Float.isFinite(centerZ)))
+            throw new IllegalArgumentException("invalid standing bounds");
     }
 
     private void index(GeoBone bone) {
@@ -149,6 +204,7 @@ final class CombatModels {
             blockbench.apply(time, stride, moving, strike, skill);
             return;
         }
+        if (motion == null) return; // Static custom model.
         // PlayerAnimator also applies additive motion. Restore only channels it has touched.
         for (GeoBone bone : bones.values()) {
             var rest = bone.getInitialSnapshot();
